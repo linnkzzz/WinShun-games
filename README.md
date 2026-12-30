@@ -24,7 +24,7 @@
 
 ## 安装
 
-需要 Windows 10/11 x64 和 Win顺 0.25.0+。在 Win顺 设置 → 插件 → 已安装中选择本文件夹安装，或打开命令行连接后运行：
+需要 Windows 10/11 x64 和 Win顺 0.25.0+。普通用户从 [Releases](https://github.com/linnkzzz/winshun-steam/releases) 下载 `.wsplugin` 文件（已包含 exe、`plugin.json` 和说明文件），在 Win顺 设置 → 插件 → 已安装 → 从压缩包安装；不需要单独下载 exe。源码安装可选择本文件夹，或打开命令行连接后运行：
 
 ```powershell
 ws plugin install .\winshun-steam
@@ -56,6 +56,11 @@ npm test           # 运行完整测试
 - 非 Steam 游戏支持的范围是通过 Steam 添加且未隐藏的快捷方式；完全不在 Steam 中的游戏（Epic、GOG、独立安装等）不会扫描。
 - 名称依赖 Steam 本地 appinfo 缓存；只使用当前显示语言的精确匹配，缺少时回退英文，不会用其他语言代填。
 - Win顺 会优先展示运行中的窗口、最近打开的项目、收藏项和完全匹配的应用；要固定置顶，请把游戏加入收藏夹。
+
+## 版本更新
+
+- **0.2.0**：新增 Steam 库中的非 Steam 快捷方式支持，可按名称搜索、显示图标并通过 Steam 启动。
+- **0.1.0**：首次发布；支持搜索和启动本机已安装的 Steam 游戏，显示本地化名称、游戏图标和精简的 AppID 副标题。
 
 ## 许可证
 
