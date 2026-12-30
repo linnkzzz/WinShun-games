@@ -1,0 +1,21 @@
+{
+  "name": "winshun-steam",
+  "version": "0.1.0",
+  "private": true,
+  "author": "linnkzzz",
+  "description": "Win顺 resident C++ plugin: search, show with Steam-localized names and local game icons, and launch installed Steam games.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/linnkzzz/winshun-steam.git"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/plugin.test.js test/real-steam.test.js",
+    "test:unit": "node --test test/plugin.test.js",
+    "test:real": "node --test test/real-steam.test.js",
+    "build": "node scripts/build.js"
+  }
+}

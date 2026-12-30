@@ -1,0 +1,93 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LingCore/WinShun-plugins/main/schema/plugin.schema.json",
+  "manifest": 1,
+  "id": "linnkzzz.steam",
+  "name": {
+    "zh": "Steam 游戏启动器",
+    "en": "Steam Game Launcher"
+  },
+  "version": "0.1.0",
+  "description": {
+    "zh": "搜索并启动本机已安装的 Steam 游戏：支持本地化游戏名、英文原名、AppID 和首字母缩写，按本机 Steam 显示语言展示中文/英文名，结果使用各游戏自己的本地图标，Enter 打开 Steam 游戏链接。查询只读取本地 Steam 数据。",
+    "en": "Search and launch locally installed Steam games by localized name, original English name, AppID or initials. Display names follow the local Steam client language, with each game's own local icon and a Steam game link on Enter. Queries only read local Steam data."
+  },
+  "author": "linnkzzz",
+  "homepage": "https://github.com/linnkzzz/winshun-steam",
+  "license": "MIT",
+  "minWinShun": "0.25.0",
+  "ai": {
+    "expose": true
+  },
+  "runtime": {
+    "mode": "resident",
+    "program": "steam-games.exe",
+    "start": "eager",
+    "timeoutMs": 3000,
+    "debounceMs": 50,
+    "idleExitSec": 0,
+    "memoryMB": 64,
+    "sandbox": "normal"
+  },
+  "permissions": [
+    "processes",
+    "files:read"
+  ],
+  "settings": [
+    {
+      "key": "defaultSearch",
+      "type": "bool",
+      "title": {
+        "zh": "在「全部」里直接搜索游戏",
+        "en": "Suggest games directly in All"
+      },
+      "hint": {
+        "zh": "打开后，在 Win顺 的「全部」里直接输入游戏名、AppID 或首字母缩写就会出现游戏建议；关闭后仍可用 steam 或 游戏 关键字搜索。",
+        "en": "When on, typing a game name, AppID or initials in Win顺's All tab suggests games. When off, use the steam or 游戏 keyword instead."
+      },
+      "default": true
+    }
+  ],
+  "commands": [
+    {
+      "id": "games",
+      "title": {
+        "zh": "Steam 游戏",
+        "en": "Steam games"
+      },
+      "description": {
+        "zh": "搜索并启动本机已安装的 Steam 游戏（按游戏名、AppID 或首字母缩写）",
+        "en": "Search and launch installed Steam games by name, AppID or initials"
+      },
+      "hint": {
+        "zh": "输入游戏名、AppID 或缩写，例如 730、cs2",
+        "en": "Game name, AppID or initials, e.g. 730 or cs2"
+      },
+      "icon": "ph:steam-logo",
+      "keyword": [
+        "steam",
+        "游戏"
+      ],
+      "triggers": [
+        {
+          "push": {
+            "minLength": 2,
+            "maxItems": 3
+          }
+        }
+      ],
+      "ai": {
+        "description": "Search the installed Steam games on this PC by game name, AppID (for example 730) or initials (for example cs2). Read-only: lists matches as id, title, subtitle and copy text, with no side effects."
+      },
+      "actions": [
+        {
+          "id": "launch",
+          "title": {
+            "zh": "启动游戏",
+            "en": "Launch game"
+          },
+          "key": "Enter"
+        }
+      ]
+    }
+  ]
+}

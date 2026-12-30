@@ -1,0 +1,15 @@
+# 把 plugin.json 的 version 升上去，提交，再推一个同样版本号的标签：
+#   git tag v0.1.0
+#   git push origin v0.1.0
+# 工作流会检查、打包，把 <id>-<version>.wsplugin 附到该标签的 Release 上。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  package:
+    permissions:
+      contents: write
+    uses: LingCore/WinShun-plugins/.github/workflows/package.yml@main
