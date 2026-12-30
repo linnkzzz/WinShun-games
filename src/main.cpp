@@ -619,6 +619,140 @@ static VdfValue parseVdf(const std::string& text)
     return VdfParser(tokenizeVdf(text)).parse();
 }
 
+// Standard binary KeyValues (shortcuts.vdf): typed key/value pairs, objects
+// opened with 0x00 and closed with 0x08. Appinfo uses a separate string-table
+// format, so it has its own reader later in this file.
+class BinaryVdfParser {
+public:
+    explicit BinaryVdfParser(const std::string& bytes)
+        : bytes_(bytes)
+    {
+    }
+
+    bool parse(VdfValue& root)
+    {
+        root = VdfValue {};
+        root.object = true;
+        while (pos_ < bytes_.size()) {
+            std::uint8_t type = 0;
+            if (!readByte(type)) return false;
+            if (type == 0x08) return true;
+            std::string key;
+            if (!cstring(key) || !readMember(type, std::move(key), root)) return false;
+        }
+        return true;
+    }
+
+private:
+    bool readByte(std::uint8_t& out)
+    {
+        if (pos_ >= bytes_.size()) return false;
+        out = static_cast<std::uint8_t>(bytes_[pos_++]);
+        return true;
+    }
+
+    bool readU32(std::uint32_t& out)
+    {
+        if (pos_ + 4 > bytes_.size()) return false;
+        out = static_cast<std::uint32_t>(static_cast<unsigned char>(bytes_[pos_]))
+            | (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes_[pos_ + 1])) << 8)
+            | (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes_[pos_ + 2])) << 16)
+            | (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes_[pos_ + 3])) << 24);
+        pos_ += 4;
+        return true;
+    }
+
+    bool cstring(std::string& out)
+    {
+        const std::size_t end = bytes_.find('\0', pos_);
+        if (end == std::string::npos) return false;
+        out = bytes_.substr(pos_, end - pos_);
+        pos_ = end + 1;
+        return true;
+    }
+
+    bool skip(std::size_t count)
+    {
+        if (pos_ + count > bytes_.size()) return false;
+        pos_ += count;
+        return true;
+    }
+
+    bool skipWideString()
+    {
+        while (pos_ + 1 < bytes_.size()) {
+            const bool terminator = bytes_[pos_] == '\0' && bytes_[pos_ + 1] == '\0';
+            pos_ += 2;
+            if (terminator) return true;
+        }
+        return false;
+    }
+
+    static void put(VdfValue& object, const std::string& key, VdfValue value)
+    {
+        const std::string lower = lowerAscii(key);
+        for (auto& member : object.members) {
+            if (lowerAscii(member.first) == lower) {
+                member.second = std::move(value);
+                return;
+            }
+        }
+        object.members.emplace_back(key, std::move(value));
+    }
+
+    bool readMember(std::uint8_t type, std::string key, VdfValue& parent)
+    {
+        if (type == 0x00) {
+            VdfValue child;
+            if (!readObject(child)) return false;
+            put(parent, key, std::move(child));
+            return true;
+        }
+        if (type == 0x01) {
+            std::string value;
+            if (!cstring(value)) return false;
+            VdfValue child;
+            child.string = std::move(value);
+            put(parent, key, std::move(child));
+            return true;
+        }
+        if (type == 0x02) {
+            std::uint32_t value = 0;
+            if (!readU32(value)) return false;
+            VdfValue child;
+            child.string = std::to_string(value);
+            put(parent, key, std::move(child));
+            return true;
+        }
+        if (type == 0x03 || type == 0x04 || type == 0x06) return skip(4);
+        if (type == 0x07 || type == 0x0A) return skip(8);
+        if (type == 0x05) return skipWideString();
+        return false;
+    }
+
+    bool readObject(VdfValue& object)
+    {
+        object = VdfValue {};
+        object.object = true;
+        while (pos_ < bytes_.size()) {
+            std::uint8_t type = 0;
+            if (!readByte(type)) return false;
+            if (type == 0x08) return true;
+            std::string key;
+            if (!cstring(key) || !readMember(type, std::move(key), object)) return false;
+        }
+        return false;
+    }
+
+    const std::string& bytes_;
+    std::size_t pos_ = 0;
+};
+
+static bool parseBinaryVdf(const std::string& bytes, VdfValue& root)
+{
+    return BinaryVdfParser(bytes).parse(root);
+}
+
 static VdfValue* findKey(VdfValue& object, const std::string& name)
 {
     if (!object.object) return nullptr;
@@ -681,20 +815,21 @@ static const std::map<std::string, std::map<std::string, std::string>>& allMessa
             {"libraryUnreadableSubtitle", "libraryfolders.vdf 损坏或无法读取：{detail}"},
             {"librariesUnavailableTitle", "找不到可用的 Steam 游戏库"},
             {"librariesUnavailableSubtitle", "libraryfolders.vdf 列出的库都不存在或无法访问。请检查磁盘是否已连接，或启动一次 Steam 后重试。"},
-            {"noGamesTitle", "没有找到已安装的 Steam 游戏"},
-            {"noGamesSubtitle", "已扫描 {libraries} 个 Steam 库，但没有可用的游戏清单。{hint}"},
+            {"noGamesTitle", "没有找到已安装的 Steam 游戏或快捷方式"},
+            {"noGamesSubtitle", "已扫描 {libraries} 个 Steam 库，但没有可用的游戏清单或快捷方式。{hint}"},
             {"noGamesHintBroken", "有 {count} 个清单损坏，详情见 plugins.log。"},
-            {"noGamesHintInstall", "请先在 Steam 中安装游戏。"},
-            {"noMatchTitle", "没有匹配 “{query}” 的 Steam 游戏"},
-            {"noMatchSubtitle", "已搜索 {count} 个已安装条目，可输入游戏名、AppID（如 730）或首字母缩写（如 cs2）。"},
+            {"noGamesHintInstall", "请先在 Steam 中安装游戏，或添加非 Steam 游戏快捷方式。"},
+            {"noMatchTitle", "没有匹配 “{query}” 的 Steam 游戏或快捷方式"},
+            {"noMatchSubtitle", "已搜索 {count} 个已安装条目和快捷方式，可输入游戏名、AppID（如 730）或首字母缩写（如 cs2）。"},
             {"invalidQueryTitle", "无效的查询"},
             {"invalidQuerySubtitle", "查询内容格式不正确，未读取 Steam 数据。"},
             {"internalErrorTitle", "读取 Steam 数据时出错"},
             {"internalErrorSubtitle", "未能完成查询：{detail}"},
+            {"shortcut", "非 Steam 快捷方式"},
             {"incomplete", "安装未完成"},
             {"actionUnknown", "不支持的操作，未启动任何游戏。"},
-            {"actionInvalid", "无法启动：这一行缺少有效的 Steam AppID，请重新搜索后再试。"},
-            {"actionNotInstalled", "无法启动：AppID {appId} 当前不在已安装的 Steam 游戏中。"},
+            {"actionInvalid", "无法启动：这一行缺少有效的 Steam 游戏或快捷方式标识，请重新搜索后再试。"},
+            {"actionNotInstalled", "无法启动：AppID {appId} 当前不在已安装的 Steam 游戏或快捷方式中。"},
             {"actionLoadFailed", "无法启动：{reason}"},
             {"loadNoSteam", "找不到 Steam 安装目录"},
             {"loadSteamApps", "Steam 安装不完整（缺少 steamapps）"},
@@ -711,20 +846,21 @@ static const std::map<std::string, std::map<std::string, std::string>>& allMessa
             {"libraryUnreadableSubtitle", "libraryfolders.vdf is damaged or unreadable: {detail}"},
             {"librariesUnavailableTitle", "No usable Steam library found"},
             {"librariesUnavailableSubtitle", "Every library listed in libraryfolders.vdf is missing or inaccessible. Check the drives, start Steam once, then try again."},
-            {"noGamesTitle", "No installed Steam games found"},
-            {"noGamesSubtitle", "Scanned {libraries} Steam {libraryWord}. No usable game manifest was found. {hint}"},
+            {"noGamesTitle", "No installed Steam games or shortcuts found"},
+            {"noGamesSubtitle", "Scanned {libraries} Steam {libraryWord}. No usable game manifest or shortcut was found. {hint}"},
             {"noGamesHintBroken", "{count} manifest(s) are damaged; see plugins.log for details."},
-            {"noGamesHintInstall", "Install a game in Steam first."},
-            {"noMatchTitle", "No Steam game matches “{query}”"},
-            {"noMatchSubtitle", "Searched {count} installed entries. Try a game name, an AppID (such as 730), or initials (such as cs2)."},
+            {"noGamesHintInstall", "Install a game in Steam or add a non-Steam shortcut first."},
+            {"noMatchTitle", "No Steam game or shortcut matches “{query}”"},
+            {"noMatchSubtitle", "Searched {count} installed games and shortcuts. Try a game name, an AppID (such as 730), or initials (such as cs2)."},
             {"invalidQueryTitle", "Invalid query"},
             {"invalidQuerySubtitle", "The query was not in the expected format, so Steam data was not read."},
             {"internalErrorTitle", "Error while reading Steam data"},
             {"internalErrorSubtitle", "The query could not be completed: {detail}"},
+            {"shortcut", "Non-Steam shortcut"},
             {"incomplete", "installation incomplete"},
             {"actionUnknown", "Unsupported action; no game was launched."},
-            {"actionInvalid", "Cannot launch: this row has no valid Steam AppID. Search again and retry."},
-            {"actionNotInstalled", "Cannot launch: AppID {appId} is not among the installed Steam games."},
+            {"actionInvalid", "Cannot launch: this row has no valid Steam game or shortcut identifier. Search again and retry."},
+            {"actionNotInstalled", "Cannot launch: AppID {appId} is not among the installed Steam games or shortcuts."},
             {"actionLoadFailed", "Cannot launch: {reason}"},
             {"loadNoSteam", "Steam installation not found"},
             {"loadSteamApps", "Steam installation is incomplete (steamapps is missing)"},
@@ -800,13 +936,14 @@ static std::optional<std::uint64_t> parseNonNegative(const std::string& raw)
 static std::string normalizeAppId(const std::string& raw)
 {
     std::string text = trimAscii(raw);
-    if (text.empty() || text.size() > 16 || !allDigits(text)) return {};
+    if (text.empty() || text.size() > 20 || !allDigits(text)) return {};
     std::size_t first = text.find_first_not_of('0');
     if (first == std::string::npos) return {};
     text = text.substr(first);
     try {
-        const unsigned long long value = std::stoull(text);
-        if (value == 0 || value > 9007199254740991ULL) return {};
+        std::size_t used = 0;
+        const unsigned long long value = std::stoull(text, &used, 10);
+        if (used != text.size() || value == 0) return {};
         return std::to_string(value);
     } catch (...) {
         return {};
@@ -828,7 +965,10 @@ struct Game {
     std::string installDir;
     std::string libraryRoot;
     std::string manifestPath;
+    std::string executablePath;
+    std::string customIconPath;
     std::uint64_t appIdNum = 0;
+    bool shortcut = false;
     bool incomplete = false;
 };
 
@@ -890,6 +1030,82 @@ static Game parseManifest(const std::string& text, const std::string& filename, 
     game.libraryRoot = normalizeWindowsPath(libraryRoot);
     game.manifestPath = manifestPath;
     return game;
+}
+
+// ---- Steam non-Steam shortcuts (userdata/<id>/config/shortcuts.vdf) -------
+
+static bool isAbsoluteWindowsPath(const std::string& path)
+{
+    return (path.size() >= 2 && path[1] == ':')
+        || (path.size() >= 2 && path[0] == '\\' && path[1] == '\\');
+}
+
+static std::string resolveShortcutPath(const std::string& raw, const std::string& startDir)
+{
+    std::string path = normalizeWindowsPath(raw);
+    if (path.empty()) return {};
+    if (!isAbsoluteWindowsPath(path) && !startDir.empty()) path = joinPath(startDir, path);
+    return path;
+}
+
+static std::string shortcutExecutablePath(const std::string& raw, const std::string& startDir)
+{
+    const std::string text = trimAscii(raw);
+    if (text.empty()) return {};
+    std::string path = text;
+    if (text.front() == '"') {
+        const std::size_t close = text.find('"', 1);
+        if (close == std::string::npos) return {};
+        path = text.substr(1, close - 1);
+    } else if (!isFile(resolveShortcutPath(text, startDir))) {
+        const std::size_t space = text.find_first_of(" \t");
+        if (space != std::string::npos) path = text.substr(0, space);
+    }
+    return resolveShortcutPath(path, startDir);
+}
+
+static std::vector<Game> parseShortcutsFile(const std::string& bytes, const std::string& filePath)
+{
+    VdfValue root;
+    if (!parseBinaryVdf(bytes, root)) throw std::runtime_error("invalid binary VDF");
+    const VdfValue* container = findKey(root, "shortcuts");
+    if (!container || !container->object) throw std::runtime_error("missing shortcuts section");
+
+    std::vector<Game> games;
+    for (const auto& member : container->members) {
+        if (!member.second.object) continue;
+        const VdfValue& entry = member.second;
+        const auto hidden = parseNonNegative(vdfString(findKey(entry, "IsHidden")));
+        if (hidden && *hidden != 0) continue;
+
+        const auto appId32 = parseNonNegative(vdfString(findKey(entry, "appid")));
+        if (!appId32 || *appId32 == 0 || *appId32 > 0xFFFFFFFFULL) continue;
+        const std::uint64_t launchId = (*appId32 << 32) | 0x02000000ULL;
+
+        const std::string startDir = normalizeWindowsPath(vdfString(findKey(entry, "StartDir")));
+        const std::string executablePath = shortcutExecutablePath(vdfString(findKey(entry, "Exe")), startDir);
+        const std::string iconPath = resolveShortcutPath(vdfString(findKey(entry, "icon")), startDir);
+
+        std::string name = sanitizeName(vdfString(findKey(entry, "AppName")));
+        if (name.empty() && !executablePath.empty()) {
+            name = pathBasename(executablePath);
+            if (endsWithLowerAscii(name, ".exe") && name.size() > 4) name.resize(name.size() - 4);
+            name = sanitizeName(name);
+        }
+        if (name.empty()) continue;
+
+        Game game;
+        game.appId = std::to_string(launchId);
+        game.appIdNum = launchId;
+        game.name = name;
+        game.manifestName = name;
+        game.manifestPath = filePath;
+        game.executablePath = executablePath;
+        game.customIconPath = iconPath;
+        game.shortcut = true;
+        games.push_back(std::move(game));
+    }
+    return games;
 }
 
 // ---- registry / environment discovery
@@ -1077,6 +1293,11 @@ static ExecutableChoice findGameExecutable(const std::string& gameDir, const Gam
 
 static std::string gameIconSpec(const Game& game)
 {
+    if (game.shortcut) {
+        if (!game.executablePath.empty() && isFile(game.executablePath)) return "file:" + game.executablePath;
+        if (!game.customIconPath.empty() && isFile(game.customIconPath)) return "file:" + game.customIconPath;
+        return {};
+    }
     if (game.libraryRoot.empty() || game.installDir.empty()) return {};
     const std::string commonRoot = normalizeWindowsPath(joinPath(joinPath(game.libraryRoot, "steamapps"), "common"));
     if (commonRoot.empty()) return {};
@@ -1365,7 +1586,14 @@ public:
 
     std::string iconFor(const Game& game)
     {
-        const std::string key = game.manifestPath + "|" + game.libraryRoot + "|" + game.installDir + "|" + game.appId;
+        std::string key = game.manifestPath + "|" + game.libraryRoot + "|" + game.installDir + "|" + game.appId
+            + "|" + game.executablePath + "|" + game.customIconPath;
+        if (game.shortcut) {
+            const FileInfo executableInfo = fileInfo(game.executablePath);
+            const FileInfo iconInfo = fileInfo(game.customIconPath);
+            key += "|" + std::to_string(executableInfo.mtime) + ":" + std::to_string(executableInfo.size)
+                + "|" + std::to_string(iconInfo.mtime) + ":" + std::to_string(iconInfo.size);
+        }
         auto found = iconCache_.find(key);
         if (found != iconCache_.end()) return found->second;
         std::string spec;
@@ -1384,6 +1612,14 @@ private:
         std::uint64_t size = 0;
         bool ok = false;
         Game game;
+        std::string error;
+    };
+
+    struct ShortcutFileCache {
+        bool parsed = false;
+        std::uint64_t mtime = 0;
+        std::uint64_t size = 0;
+        std::vector<Game> games;
         std::string error;
     };
 
@@ -1454,6 +1690,7 @@ private:
         const std::string language = steamDisplayLanguage();
         logOnce("steam-language:" + language, "Steam display language: " + language);
         for (Game& game : games) {
+            if (game.shortcut) continue;
             const AppInfoEntry* info = appInfoEntry(game.appId, root);
             if (!info) continue;
             std::string display;
@@ -1465,6 +1702,51 @@ private:
             if (display.empty()) continue;
             display = sanitizeName(display);
             if (!display.empty()) game.name = display;
+        }
+    }
+
+    void appendShortcuts(const std::string& root, std::set<std::string>& seenAppIds, LoadResult& result)
+    {
+        const std::string userdata = joinPath(root, "userdata");
+        if (!isDirectory(userdata)) return;
+        std::set<std::string> activeFiles;
+        for (const std::string& user : listDirectory(userdata)) {
+            const std::string userDir = joinPath(userdata, user);
+            if (!isDirectory(userDir)) continue;
+            const std::string path = joinPath(joinPath(userDir, "config"), "shortcuts.vdf");
+            const FileInfo info = fileInfo(path);
+            if (!info.exists || info.isDirectory) continue;
+            activeFiles.insert(path);
+            ShortcutFileCache& cache = shortcutCache_[path];
+            if (!cache.parsed || cache.mtime != info.mtime || cache.size != info.size) {
+                cache.parsed = true;
+                cache.mtime = info.mtime;
+                cache.size = info.size;
+                cache.games.clear();
+                cache.error.clear();
+                std::string bytes;
+                std::string readError;
+                if (!readTextFile(path, bytes, &readError)) {
+                    cache.error = readError.empty() ? "unreadable" : readError;
+                } else {
+                    try {
+                        cache.games = parseShortcutsFile(bytes, path);
+                    } catch (const std::exception& err) {
+                        cache.error = err.what();
+                    }
+                }
+            }
+            if (!cache.error.empty()) {
+                logOnce("shortcuts:" + path + ":" + cache.error, "skipping the shortcuts file " + path + ": " + cache.error);
+                continue;
+            }
+            for (const Game& game : cache.games) {
+                if (seenAppIds.insert(game.appId).second) result.games.push_back(game);
+            }
+        }
+        for (auto it = shortcutCache_.begin(); it != shortcutCache_.end();) {
+            if (activeFiles.count(it->first) == 0) it = shortcutCache_.erase(it);
+            else ++it;
         }
     }
 
@@ -1579,12 +1861,14 @@ private:
             if (activeManifests.count(it->first) == 0) it = manifestCache_.erase(it);
             else ++it;
         }
+        appendShortcuts(root, seenAppIds, result);
         applyLocalizedNames(result.games, root);
         if (result.games.empty()) result.error = "no-games";
         return result;
     }
 
     std::map<std::string, ManifestCacheEntry> manifestCache_;
+    std::map<std::string, ShortcutFileCache> shortcutCache_;
     std::map<std::string, AppInfoShardCache> appInfoCache_;
     std::map<std::string, std::string> iconCache_;
     std::set<std::string> logged_;
@@ -1839,7 +2123,8 @@ static Item internalErrorItem(const std::string& detail, const std::string& lang
 static Item gameToItem(const Game& game, const std::string& lang, const std::string& icon)
 {
     std::vector<std::string> parts;
-    parts.push_back("AppID " + game.appId);
+    if (game.shortcut) parts.push_back(formatMessage(lang, "shortcut"));
+    else parts.push_back("AppID " + game.appId);
     if (game.incomplete) parts.push_back(formatMessage(lang, "incomplete"));
     std::string subtitle;
     for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -1847,10 +2132,13 @@ static Item gameToItem(const Game& game, const std::string& lang, const std::str
         subtitle += parts[i];
     }
     Item item("steam-" + game.appId, game.name, subtitle);
+    JsonObject data {{"appId", game.appId}, {"steamUrl", steamLaunchUrl(game.appId)}};
+    if (!game.libraryRoot.empty()) data["library"] = game.libraryRoot;
+    if (game.shortcut) data["shortcut"] = true;
     item.withIcon(icon.empty() ? "ph:steam-logo" : icon)
         .withCopy(game.name)
         .favoritable()
-        .withData(Json(JsonObject {{"appId", game.appId}, {"steamUrl", steamLaunchUrl(game.appId)}, {"library", game.libraryRoot}}));
+        .withData(Json(std::move(data)));
     return item;
 }
 

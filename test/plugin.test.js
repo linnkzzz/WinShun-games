@@ -14,6 +14,7 @@ const {
   writeText,
   buildServiceFixture,
   writeAppInfo,
+  writeShortcuts,
 } = require('./helpers');
 
 function addExe(libraryRoot, installDir, exeName, bytes) {
@@ -210,7 +211,7 @@ test('C++ protocol matches keyword, push, icons, defaultSearch toggle and launch
   for (const badItem of [{}, { id: 'status:no-match' }, { id: 'steam-abc', data: { appId: 'x' } }]) {
     const bad = await action({ action: 'launch', item: badItem, text: '' });
     assert.equal(bad.result.effects[0].type, 'keep');
-    assert.ok(bad.result.effects[1].text.includes('缺少有效的 Steam AppID'));
+    assert.ok(bad.result.effects[1].text.includes('缺少有效的 Steam 游戏或快捷方式标识'));
   }
   const stale = await action({ action: 'launch', item: { id: 'steam-424242' }, text: '' });
   assert.equal(stale.result.effects.some((effect) => effect.type === 'open'), false);
@@ -306,8 +307,8 @@ test('C++ plugin follows manifest changes and localizes status rows', async (t) 
 
   const noMatchEn = (await kw('no-such-game')).result.items[0];
   assert.equal(noMatchEn.id, 'status:no-match');
-  assert.match(noMatchEn.title, /^No Steam game matches/);
-  assert.match(noMatchEn.subtitle, /Searched 9 installed entries/);
+  assert.match(noMatchEn.title, /^No Steam game or shortcut matches/);
+  assert.match(noMatchEn.subtitle, /Searched 9 installed games and shortcuts/);
   const invalid = await query({ command: 'other', trigger: 'keyword', keyword: 'steam', text: 'cs2', limit: 20 });
   assert.equal(invalid.result.items[0].title, 'Invalid query');
   const unknownEn = await action({ action: 'delete', item: { id: 'steam-730', data: { appId: '730' } }, text: '' });
@@ -393,4 +394,82 @@ test('C++ plugin uses the exact Steam language and falls back to appinfo common 
   const german = await titlesFor('german');
   assert.equal(german.get('steam-730'), 'Counter-Strike 2', 'an unsupported language falls back to appinfo common');
   assert.equal(german.get('steam-1468810'), 'Tale of Immortal AppInfo');
+});
+
+test('C++ plugin lists, searches, icons and launches Steam non-Steam shortcuts', async (t) => {
+  const fx = buildServiceFixture();
+  t.after(fx.cleanup);
+  const hollowExe = addExe(fx.libraryB, 'Shortcut Hollow Knight', 'hollow_knight.exe', 15000);
+  const celesteExe = addExe(fx.libraryB, 'Shortcut Celeste', 'Celeste.exe', 16000);
+  const hiddenExe = addExe(fx.libraryB, 'Shortcut Hidden', 'hidden.exe', 17000);
+  const customIcon = path.join(fx.base, 'custom-icon.ico');
+  writeText(customIcon, 'icon');
+
+  const launchId = (appId) => ((BigInt(appId) << 32n) | 0x02000000n).toString();
+  const hollowAppId = 3501819989;
+  const customAppId = 123456789;
+  const celesteAppId = 222222222;
+  const shortcutsOne = writeShortcuts(fx.steamRoot, '1136464821', [
+    { appId: hollowAppId, name: '空洞骑士', exe: `"${hollowExe}"`, startDir: path.dirname(hollowExe) },
+    { appId: customAppId, name: 'Custom Icon Game', exe: '"Z:\\Missing Game\\missing.exe"', startDir: 'Z:\\Missing Game', icon: customIcon },
+    { appId: 987654321, name: 'Hidden Shortcut', exe: `"${hiddenExe}"`, startDir: path.dirname(hiddenExe), hidden: true },
+  ]);
+  const shortcutsTwo = writeShortcuts(fx.steamRoot, '222222222', [
+    { appId: hollowAppId, name: '空洞骑士', exe: `"${hollowExe}"`, startDir: path.dirname(hollowExe) },
+    { appId: celesteAppId, name: 'Celeste', exe: `"${celesteExe}"`, startDir: path.dirname(celesteExe) },
+  ]);
+
+  const plugin = startPlugin({ STEAM_GAMES_ROOT: fx.steamRoot, STEAM_GAMES_LANGUAGE: 'schinese' });
+  t.after(() => plugin.close());
+  await initialize(plugin, { settings: { defaultSearch: true } });
+  const { query, action } = queryClient(plugin, 100);
+  const kw = (text, limit = 50) => query({ trigger: 'keyword', keyword: 'steam', text, limit });
+  const push = (text, limit = 3) => query({ trigger: 'push', text, raw: text, limit });
+
+  const hollow = (await kw('空洞', 10)).result.items[0];
+  assert.equal(hollow.id, `steam-${launchId(hollowAppId)}`);
+  assert.equal(hollow.title, '空洞骑士');
+  assert.equal(hollow.subtitle, '非 Steam 快捷方式');
+  assert.equal(hollow.copy, '空洞骑士');
+  assert.equal(hollow.favorite, true);
+  assert.equal(hollow.icon, `file:${hollowExe}`);
+  assert.equal(hollow.data.appId, launchId(hollowAppId));
+  assert.equal(hollow.data.steamUrl, `steam://rungameid/${launchId(hollowAppId)}`);
+  assert.equal(hollow.data.shortcut, true);
+  assert.equal(hollow.data.library, undefined);
+
+  const hidden = (await kw('Hidden Shortcut', 10)).result.items[0];
+  assert.equal(hidden.id, 'status:no-match', 'hidden shortcuts are not listed');
+
+  const custom = (await kw('Custom Icon', 10)).result.items[0];
+  assert.equal(custom.id, `steam-${launchId(customAppId)}`);
+  assert.equal(custom.icon, `file:${customIcon}`, 'a missing exe falls back to the shortcut icon');
+
+  const celeste = (await kw('Celeste', 10)).result.items[0];
+  assert.equal(celeste.id, `steam-${launchId(celesteAppId)}`);
+  assert.equal(celeste.icon, `file:${celesteExe}`);
+
+  const all = (await kw('', 200)).result.items;
+  assert.equal(all.length, 12, '9 Steam games plus 3 visible unique shortcuts');
+  assert.equal(all.filter((item) => item.id === hollow.id).length, 1, 'a shortcut from another Steam profile is deduplicated');
+
+  const suggested = (await push('空洞骑士')).result.items[0];
+  assert.equal(suggested.id, hollow.id);
+  assert.equal(suggested.score, 99);
+
+  const launch = await action({ action: 'launch', item: hollow, text: '' });
+  assert.deepEqual(launch.result, {
+    effects: [
+      { type: 'open', url: `steam://rungameid/${launchId(hollowAppId)}` },
+      { type: 'hide' },
+    ],
+  });
+
+  fs.unlinkSync(shortcutsOne);
+  fs.unlinkSync(shortcutsTwo);
+  const gone = await action({ action: 'launch', item: hollow, text: '' });
+  assert.equal(gone.result.effects[0].type, 'keep');
+  assert.equal(gone.result.effects[1].type, 'notify');
+  assert.ok(gone.result.effects[1].text.includes('快捷方式'));
+  await plugin.request(9000, 'shutdown');
 });

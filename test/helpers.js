@@ -181,6 +181,39 @@ function writeAppInfo(steamRoot, entries) {
   }
 }
 
+// Writes a standard binary shortcuts.vdf under userdata/<userId>/config.
+// The entry appid is the 32-bit value Steam stores; the 64-bit launch ID is
+// derived by the plugin as (appid << 32) | 0x02000000.
+function writeShortcuts(steamRoot, userId, entries) {
+  const cstr = (value) => Buffer.concat([Buffer.from(String(value), 'utf8'), Buffer.from([0])]);
+  const u32 = (value) => {
+    const buffer = Buffer.alloc(4);
+    buffer.writeUInt32LE(value >>> 0);
+    return buffer;
+  };
+  const stringField = (key, value) => Buffer.concat([Buffer.from([1]), cstr(key), cstr(value)]);
+  const intField = (key, value) => Buffer.concat([Buffer.from([2]), cstr(key), u32(value)]);
+  const parts = [Buffer.from([0]), cstr('shortcuts')];
+  entries.forEach((entry, index) => {
+    parts.push(Buffer.from([0]), cstr(String(index)));
+    parts.push(intField('appid', entry.appId));
+    parts.push(stringField('AppName', entry.name));
+    parts.push(stringField('Exe', entry.exe));
+    parts.push(stringField('StartDir', entry.startDir || ''));
+    parts.push(stringField('icon', entry.icon || ''));
+    parts.push(stringField('ShortcutPath', ''));
+    parts.push(stringField('LaunchOptions', entry.launchOptions || ''));
+    parts.push(intField('IsHidden', entry.hidden ? 1 : 0));
+    parts.push(Buffer.from([0]), cstr('tags'), Buffer.from([8]));
+    parts.push(Buffer.from([8]));
+  });
+  parts.push(Buffer.from([8]), Buffer.from([8]));
+  const file = path.join(steamRoot, 'userdata', String(userId), 'config', 'shortcuts.vdf');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, Buffer.concat(parts));
+  return file;
+}
+
 module.exports = {
   vdfString,
   writeText,
@@ -193,4 +226,5 @@ module.exports = {
   buildServiceFixture,
   appInfoShardIndex,
   writeAppInfo,
+  writeShortcuts,
 };
