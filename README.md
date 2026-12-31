@@ -63,6 +63,7 @@ npm test           # 运行完整测试
 
 ## 版本更新
 
+- **0.2.3**（[源码](https://github.com/linnkzzz/WinShun-steam/tree/v0.2.3)）：插件图标改用带左侧把手的 Steam 活塞图案，按插件库配色重新上色，并提供浅色/深色版本。
 - **0.2.2**（[源码](https://github.com/linnkzzz/WinShun-steam/tree/v0.2.2)）：更新为更清晰的 Steam 活塞轮廓图标，提供浅色/深色版本；README 前部加入 rdr2 搜索演示图。
 - **0.2.1**（[源码](https://github.com/linnkzzz/WinShun-steam/tree/v0.2.1)）：精简并压缩发布包；加载系统 `Normaliz.dll` 时只从系统目录读取；README 补充版本源码链接。
 - **0.2.0**（[源码](https://github.com/linnkzzz/WinShun-steam/tree/v0.2.0)）：新增 Steam 库中的非 Steam 快捷方式支持，可按名称搜索、显示图标并通过 Steam 启动。
