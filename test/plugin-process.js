@@ -4,10 +4,12 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const PLUGIN_DIR = path.resolve(__dirname, '..');
-const EXE = path.join(PLUGIN_DIR, 'steam-games.exe');
+const EXE = path.join(PLUGIN_DIR, 'winshun-games.exe');
 
 function startPlugin(envOverrides = {}) {
-  const env = { ...process.env, ...envOverrides };
+  // Unit fixtures are Steam-only unless a test explicitly enables more
+  // sources. This keeps registry/file fixtures deterministic on real PCs.
+  const env = { ...process.env, GAMES_SOURCES: 'steam', ...envOverrides };
   for (const [key, value] of Object.entries(envOverrides)) {
     if (value === undefined) delete env[key];
   }
@@ -150,6 +152,14 @@ function startPlugin(envOverrides = {}) {
   };
 }
 
+function indexedCount(plugin) {
+  return (plugin.stderr.match(/\[games\] indexed /g) || []).length;
+}
+
+async function waitForNextIndex(plugin, before, timeoutMs = 8000) {
+  await plugin.waitFor(() => indexedCount(plugin) > before, timeoutMs);
+}
+
 async function initialize(plugin, options = {}) {
   const result = await plugin.request(1, 'initialize', {
     protocolVersion: '1',
@@ -161,7 +171,10 @@ async function initialize(plugin, options = {}) {
     appearance: {},
     settings: options.settings || { defaultSearch: true },
   });
+  if (options.waitForIndex !== false) {
+    await plugin.waitFor(() => indexedCount(plugin) > 0, 10000);
+  }
   return result;
 }
 
-module.exports = { PLUGIN_DIR, EXE, startPlugin, initialize };
+module.exports = { PLUGIN_DIR, EXE, startPlugin, initialize, indexedCount, waitForNextIndex };

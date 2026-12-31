@@ -11,12 +11,11 @@ from pathlib import Path
 
 EXPECTED_FILES = {
     "plugin.json",
-    "steam-games.exe",
+    "winshun-games.exe",
     "icon.png",
     "icon.dark.png",
     "README.md",
     "LICENSE",
-    "assets/search-preview.png",
 }
 
 

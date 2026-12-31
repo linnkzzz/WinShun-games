@@ -1,20 +1,20 @@
 {
-  "name": "winshun-steam",
-  "version": "0.2.4",
+  "name": "winshun-games",
+  "version": "0.4.0",
   "private": true,
   "author": "linnkzzz",
-  "description": "Win顺 resident C++ plugin: search, show with Steam-localized names and local game icons, and launch installed Steam games and non-Steam shortcuts.",
+  "description": "Win顺 resident C++ plugin: background-indexed, low-memory search across Steam, Epic, GOG, Ubisoft Connect, EA, Battle.net, Xbox, and itch.io.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/linnkzzz/WinShun-steam.git"
+    "url": "https://github.com/linnkzzz/WinShun-games.git"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.5"
   },
   "scripts": {
-    "test": "node --test test/plugin.test.js test/real-steam.test.js",
-    "test:unit": "node --test test/plugin.test.js",
+    "test": "node --test test/plugin.test.js test/sources.test.js test/real-steam.test.js",
+    "test:unit": "node --test test/plugin.test.js test/sources.test.js",
     "test:real": "node --test test/real-steam.test.js",
     "build": "node scripts/build.js"
   }

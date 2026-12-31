@@ -1,6 +1,6 @@
 'use strict';
 
-// Builds steam-games.exe with an already installed Zig compiler.
+// Builds winshun-games.exe with an already installed Zig compiler.
 // This script never downloads a toolchain.
 
 const { spawnSync } = require('node:child_process');
@@ -16,7 +16,7 @@ const args = [
   '-s',
   '-static',
   '-I.',
-  '-o', 'steam-games.exe',
+  '-o', 'winshun-games.exe',
   'src/main.cpp',
 ];
 

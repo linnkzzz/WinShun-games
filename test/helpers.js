@@ -13,7 +13,7 @@ function writeText(file, text) {
   fs.writeFileSync(file, text, 'utf8');
 }
 
-function makeTempBase(prefix = 'steam-games-test-') {
+function makeTempBase(prefix = 'winshun-games-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 

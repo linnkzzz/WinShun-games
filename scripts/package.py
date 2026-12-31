@@ -13,12 +13,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE_FILES = (
     "plugin.json",
-    "steam-games.exe",
+    "winshun-games.exe",
     "icon.png",
     "icon.dark.png",
     "README.md",
     "LICENSE",
-    "assets/search-preview.png",
 )
 FIXED_TIME = (2020, 1, 1, 0, 0, 0)
 

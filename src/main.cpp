@@ -6,15 +6,22 @@
 #include "winshun.h"
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -803,70 +810,50 @@ static std::string pickLocale(const std::string& locale)
     return startsWith(lowerAscii(locale), "zh") ? "zh" : "en";
 }
 
-static const std::map<std::string, std::map<std::string, std::string>>& allMessages()
+static const std::map<std::string, std::map<std::string, std::string>>& gameMessages()
 {
     static const std::map<std::string, std::map<std::string, std::string>> messages = {
         {"zh", {
-            {"noSteamTitle", "找不到 Steam"},
-            {"noSteamSubtitle", "未在注册表或默认位置找到 Steam 安装目录。请安装 Steam，或设置环境变量 STEAM_GAMES_ROOT 后重试。"},
-            {"steamAppsMissingTitle", "Steam 安装不完整"},
-            {"steamAppsMissingSubtitle", "已找到 Steam（{root}），但缺少 steamapps 目录。请启动一次 Steam 完成初始化后重试。"},
-            {"libraryUnreadableTitle", "无法读取 Steam 游戏库"},
-            {"libraryUnreadableSubtitle", "libraryfolders.vdf 损坏或无法读取：{detail}"},
-            {"librariesUnavailableTitle", "找不到可用的 Steam 游戏库"},
-            {"librariesUnavailableSubtitle", "libraryfolders.vdf 列出的库都不存在或无法访问。请检查磁盘是否已连接，或启动一次 Steam 后重试。"},
-            {"noGamesTitle", "没有找到已安装的 Steam 游戏或快捷方式"},
-            {"noGamesSubtitle", "已扫描 {libraries} 个 Steam 库，但没有可用的游戏清单或快捷方式。{hint}"},
-            {"noGamesHintBroken", "有 {count} 个清单损坏，详情见 plugins.log。"},
-            {"noGamesHintInstall", "请先在 Steam 中安装游戏，或添加非 Steam 游戏快捷方式。"},
-            {"noMatchTitle", "没有匹配 “{query}” 的 Steam 游戏或快捷方式"},
-            {"noMatchSubtitle", "已搜索 {count} 个已安装条目和快捷方式，可输入游戏名、AppID（如 730）或首字母缩写（如 cs2）。"},
+            {"noGamesTitle", "没有找到已安装的游戏"},
+            {"noGamesSubtitle", "已扫描 {sources} 个游戏来源，但没有发现可启动的已安装游戏。"},
+            {"noMatchTitle", "没有匹配 “{query}” 的游戏"},
+            {"noMatchSubtitle", "已搜索 {count} 个已安装游戏，可输入游戏名、AppID、首字母缩写或本地化名称。"},
+            {"loadingTitle", "正在建立游戏索引"},
+            {"loadingSubtitle", "首次扫描在后台进行；完成后会自动刷新结果，不会拖慢 Win顺。"},
+            {"refreshingTitle", "正在重新扫描游戏"},
+            {"refreshingSubtitle", "索引完成后会自动刷新当前列表。"},
             {"invalidQueryTitle", "无效的查询"},
-            {"invalidQuerySubtitle", "查询内容格式不正确，未读取 Steam 数据。"},
-            {"internalErrorTitle", "读取 Steam 数据时出错"},
+            {"invalidQuerySubtitle", "查询内容格式不正确，未读取游戏数据。"},
+            {"internalErrorTitle", "搜索游戏时出错"},
             {"internalErrorSubtitle", "未能完成查询：{detail}"},
             {"shortcut", "非 Steam 快捷方式"},
             {"incomplete", "安装未完成"},
             {"actionUnknown", "不支持的操作，未启动任何游戏。"},
-            {"actionInvalid", "无法启动：这一行缺少有效的 Steam 游戏或快捷方式标识，请重新搜索后再试。"},
-            {"actionNotInstalled", "无法启动：AppID {appId} 当前不在已安装的 Steam 游戏或快捷方式中。"},
-            {"actionLoadFailed", "无法启动：{reason}"},
-            {"loadNoSteam", "找不到 Steam 安装目录"},
-            {"loadSteamApps", "Steam 安装不完整（缺少 steamapps）"},
-            {"loadLibraryUnreadable", "无法读取 libraryfolders.vdf"},
-            {"loadNoLibraries", "没有可用的 Steam 库"},
-            {"loadNoGames", "没有可用的已安装游戏清单"},
+            {"actionInvalid", "无法启动：这一行缺少有效的游戏标识，请重新搜索后再试。"},
+            {"actionNotInstalled", "无法启动：AppID {appId} 当前不在已安装的游戏列表中。"},
+            {"actionTargetMissing", "无法启动“{name}”：启动目标不存在，请刷新游戏列表或重新安装。"},
+            {"actionLoading", "游戏索引尚未完成，请稍后再试。"},
         }},
         {"en", {
-            {"noSteamTitle", "Steam not found"},
-            {"noSteamSubtitle", "No Steam installation was found in the registry or default locations. Install Steam, or set STEAM_GAMES_ROOT and try again."},
-            {"steamAppsMissingTitle", "Steam installation is incomplete"},
-            {"steamAppsMissingSubtitle", "Steam was found at {root}, but its steamapps folder is missing. Start Steam once to finish setup, then try again."},
-            {"libraryUnreadableTitle", "Cannot read the Steam library list"},
-            {"libraryUnreadableSubtitle", "libraryfolders.vdf is damaged or unreadable: {detail}"},
-            {"librariesUnavailableTitle", "No usable Steam library found"},
-            {"librariesUnavailableSubtitle", "Every library listed in libraryfolders.vdf is missing or inaccessible. Check the drives, start Steam once, then try again."},
-            {"noGamesTitle", "No installed Steam games or shortcuts found"},
-            {"noGamesSubtitle", "Scanned {libraries} Steam {libraryWord}. No usable game manifest or shortcut was found. {hint}"},
-            {"noGamesHintBroken", "{count} manifest(s) are damaged; see plugins.log for details."},
-            {"noGamesHintInstall", "Install a game in Steam or add a non-Steam shortcut first."},
-            {"noMatchTitle", "No Steam game or shortcut matches “{query}”"},
-            {"noMatchSubtitle", "Searched {count} installed games and shortcuts. Try a game name, an AppID (such as 730), or initials (such as cs2)."},
+            {"noGamesTitle", "No installed games found"},
+            {"noGamesSubtitle", "Scanned {sources} game sources, but no launchable installed game was found."},
+            {"noMatchTitle", "No game matches “{query}”"},
+            {"noMatchSubtitle", "Searched {count} installed games. Try a name, an AppID, initials, or a localized title."},
+            {"loadingTitle", "Building the game index"},
+            {"loadingSubtitle", "The first scan runs in the background. Results refresh automatically when it finishes."},
+            {"refreshingTitle", "Rescanning games"},
+            {"refreshingSubtitle", "The visible list refreshes automatically when the index is ready."},
             {"invalidQueryTitle", "Invalid query"},
-            {"invalidQuerySubtitle", "The query was not in the expected format, so Steam data was not read."},
-            {"internalErrorTitle", "Error while reading Steam data"},
+            {"invalidQuerySubtitle", "The query was not in the expected format, so game data was not read."},
+            {"internalErrorTitle", "Error while searching games"},
             {"internalErrorSubtitle", "The query could not be completed: {detail}"},
             {"shortcut", "Non-Steam shortcut"},
             {"incomplete", "installation incomplete"},
             {"actionUnknown", "Unsupported action; no game was launched."},
-            {"actionInvalid", "Cannot launch: this row has no valid Steam game or shortcut identifier. Search again and retry."},
-            {"actionNotInstalled", "Cannot launch: AppID {appId} is not among the installed Steam games or shortcuts."},
-            {"actionLoadFailed", "Cannot launch: {reason}"},
-            {"loadNoSteam", "Steam installation not found"},
-            {"loadSteamApps", "Steam installation is incomplete (steamapps is missing)"},
-            {"loadLibraryUnreadable", "libraryfolders.vdf could not be read"},
-            {"loadNoLibraries", "no usable Steam library"},
-            {"loadNoGames", "no usable installed-game manifest"},
+            {"actionInvalid", "Cannot launch: this row has no valid game identifier. Search again and retry."},
+            {"actionNotInstalled", "Cannot launch: AppID {appId} is not in the installed game list."},
+            {"actionTargetMissing", "Cannot launch “{name}”: the launch target is missing. Rescan games or reinstall it."},
+            {"actionLoading", "The game index is still building. Please try again in a moment."},
         }},
     };
     return messages;
@@ -874,7 +861,7 @@ static const std::map<std::string, std::map<std::string, std::string>>& allMessa
 
 static std::string formatMessage(const std::string& lang, const std::string& key, const std::map<std::string, std::string>& vars = {})
 {
-    const auto& messages = allMessages();
+    const auto& messages = gameMessages();
     auto table = messages.find(lang);
     if (table == messages.end()) table = messages.find("zh");
     auto value = table->second.find(key);
@@ -970,6 +957,15 @@ struct Game {
     std::uint64_t appIdNum = 0;
     bool shortcut = false;
     bool incomplete = false;
+    std::string source = "steam";
+    std::string launchUrl;
+    std::string launchPath;
+    std::string launchArgs;
+    std::string iconSpec;
+    std::string discoveryPath;
+    std::string iconRaw;
+    std::vector<std::string> offerIds;
+    std::vector<std::string> aliases;
 };
 
 struct LoadResult {
@@ -1110,8 +1106,37 @@ static std::vector<Game> parseShortcutsFile(const std::string& bytes, const std:
 
 // ---- registry / environment discovery
 
+static std::optional<Json> registryFixture()
+{
+    const std::string file = trimAscii(winshun::env("GAMES_REGISTRY_FIXTURE"));
+    if (file.empty()) return std::nullopt;
+    std::string text;
+    if (!readTextFile(file, text)) return std::nullopt;
+    return Json::parse(text);
+}
+
+static std::string registryRootName(HKEY root)
+{
+    return root == HKEY_CURRENT_USER ? "HKCU" : "HKLM";
+}
+
 static bool registryValue(HKEY root, const wchar_t* subkey, const wchar_t* value, std::string& out)
 {
+    const auto fixture = registryFixture();
+    if (fixture && fixture->isObject()) {
+        const std::string full = registryRootName(root) + "\\" + winshun::utf8(subkey);
+        for (const auto& [key, values] : fixture->toObject()) {
+            if (!equalsLowerAscii(key, full) || !values.isObject()) continue;
+            for (const auto& [name, fixtureValue] : values.toObject()) {
+                if (!equalsLowerAscii(name, winshun::utf8(value))) continue;
+                if (fixtureValue.isString()) out = fixtureValue.toString();
+                else if (fixtureValue.isNumber()) out = std::to_string(fixtureValue.toInt());
+                else continue;
+                return !trimAscii(out).empty();
+            }
+        }
+        return false;
+    }
     DWORD bytes = 0;
     const DWORD flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
     if (::RegGetValueW(root, subkey, value, flags, nullptr, nullptr, &bytes) != ERROR_SUCCESS || bytes < sizeof(wchar_t)) return false;
@@ -1120,6 +1145,161 @@ static bool registryValue(HKEY root, const wchar_t* subkey, const wchar_t* value
     while (!buffer.empty() && buffer.back() == L'\0') buffer.pop_back();
     out = winshun::utf8(buffer);
     return !trimAscii(out).empty();
+}
+
+struct RegistryEntry {
+    std::string path;
+    std::map<std::string, std::string> values;
+};
+
+static std::string regValueCI(const RegistryEntry& entry, std::initializer_list<const char*> names)
+{
+    for (const char* wanted : names) {
+        const std::string lower = lowerAscii(wanted);
+        for (const auto& [name, value] : entry.values) {
+            if (lowerAscii(name) == lower && !trimAscii(value).empty()) return trimAscii(value);
+        }
+    }
+    return {};
+}
+
+static std::string expandEnvironment(const std::wstring& value)
+{
+    if (value.empty()) return {};
+    const DWORD needed = ::ExpandEnvironmentStringsW(value.c_str(), nullptr, 0);
+    if (needed == 0) return winshun::utf8(value);
+    std::wstring expanded(static_cast<std::size_t>(needed), L'\0');
+    const DWORD written = ::ExpandEnvironmentStringsW(value.c_str(), expanded.data(), needed);
+    if (written == 0 || written > needed) return winshun::utf8(value);
+    expanded.resize(std::max<std::size_t>(0, written - 1));
+    return winshun::utf8(expanded);
+}
+
+static void enumerateRegistryKey(HKEY key, const std::wstring& relative, const std::string& display,
+    std::vector<RegistryEntry>& entries, int depth, const std::atomic_bool* canceled)
+{
+    if (depth > 8 || entries.size() > 20000 || (canceled && canceled->load())) return;
+    RegistryEntry entry;
+    entry.path = display;
+
+    DWORD valueCount = 0;
+    DWORD maxValueName = 0;
+    DWORD maxValueData = 0;
+    if (::RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &valueCount,
+            &maxValueName, &maxValueData, nullptr, nullptr) == ERROR_SUCCESS) {
+        for (DWORD index = 0; index < valueCount && entries.size() <= 20000; ++index) {
+            if (canceled && canceled->load()) break;
+            std::wstring name;
+            name.resize(static_cast<std::size_t>(maxValueName) + 2);
+            DWORD nameLength = static_cast<DWORD>(name.size());
+            DWORD type = 0;
+            const DWORD cap = std::min<DWORD>(maxValueData + 4, 1024 * 1024);
+            std::vector<BYTE> data(cap > 0 ? cap : 4, 0);
+            DWORD dataLength = static_cast<DWORD>(data.size());
+            LONG result = ::RegEnumValueW(key, index, name.data(), &nameLength, nullptr, &type, data.data(), &dataLength);
+            if (result == ERROR_MORE_DATA) {
+                data.assign(std::min<DWORD>(maxValueData + 1024, 4 * 1024 * 1024), 0);
+                dataLength = static_cast<DWORD>(data.size());
+                result = ::RegEnumValueW(key, index, name.data(), &nameLength, nullptr, &type, data.data(), &dataLength);
+            }
+            if (result != ERROR_SUCCESS) continue;
+            if (type != REG_SZ && type != REG_EXPAND_SZ) continue;
+            name.resize(nameLength);
+            std::wstring text(reinterpret_cast<const wchar_t*>(data.data()), dataLength / sizeof(wchar_t));
+            while (!text.empty() && text.back() == L'\0') text.pop_back();
+            entry.values[winshun::utf8(name)] = type == REG_EXPAND_SZ ? expandEnvironment(text) : winshun::utf8(text);
+        }
+    }
+    entries.push_back(std::move(entry));
+
+    DWORD subkeyCount = 0;
+    DWORD maxSubkeyName = 0;
+    if (::RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, &subkeyCount, &maxSubkeyName, nullptr, nullptr,
+            nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) {
+        return;
+    }
+    for (DWORD index = 0; index < subkeyCount && entries.size() <= 20000; ++index) {
+        if (canceled && canceled->load()) return;
+        std::wstring child;
+        child.resize(static_cast<std::size_t>(maxSubkeyName) + 2);
+        DWORD childLength = static_cast<DWORD>(child.size());
+        if (::RegEnumKeyExW(key, index, child.data(), &childLength, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) continue;
+        child.resize(childLength);
+        HKEY childKey = nullptr;
+        if (::RegOpenKeyExW(key, child.c_str(), 0, KEY_READ, &childKey) != ERROR_SUCCESS) continue;
+        const std::wstring childRelative = relative.empty() ? child : relative + L"\\" + child;
+        const std::string childDisplay = entry.path + "\\" + winshun::utf8(child);
+        enumerateRegistryKey(childKey, childRelative, childDisplay, entries, depth + 1, canceled);
+        ::RegCloseKey(childKey);
+    }
+}
+
+static std::vector<RegistryEntry> registryTree(HKEY root, const wchar_t* subkey, const std::atomic_bool* canceled = nullptr)
+{
+    std::vector<RegistryEntry> entries;
+    if (!subkey) return entries;
+    if (const auto fixture = registryFixture(); fixture && fixture->isObject()) {
+        const std::string prefix = registryRootName(root) + "\\" + winshun::utf8(subkey);
+        const std::string prefixLower = lowerAscii(prefix);
+        for (const auto& [key, values] : fixture->toObject()) {
+            const std::string keyLower = lowerAscii(key);
+            if (keyLower != prefixLower && !startsWith(keyLower, prefixLower + "\\")) continue;
+            RegistryEntry entry;
+            entry.path = key;
+            if (values.isObject()) {
+                for (const auto& [name, value] : values.toObject()) {
+                    if (value.isString()) entry.values[name] = value.toString();
+                    else if (value.isNumber()) entry.values[name] = std::to_string(value.toInt());
+                }
+            }
+            entries.push_back(std::move(entry));
+        }
+        std::sort(entries.begin(), entries.end(), [](const RegistryEntry& left, const RegistryEntry& right) {
+            return left.path < right.path;
+        });
+        return entries;
+    }
+    HKEY key = nullptr;
+    if (::RegOpenKeyExW(root, subkey, 0, KEY_READ, &key) != ERROR_SUCCESS) return entries;
+    const std::string display = std::string(root == HKEY_CURRENT_USER ? "HKCU\\" : "HKLM\\") + winshun::utf8(subkey);
+    enumerateRegistryKey(key, subkey, display, entries, 0, canceled);
+    ::RegCloseKey(key);
+    return entries;
+}
+
+static std::string registryValueSpec(const std::string& specification)
+{
+    std::wstring spec = winshun::wide(specification);
+    for (wchar_t& c : spec) {
+        if (c == L'/') c = L'\\';
+    }
+    std::wstring lower = spec;
+    for (wchar_t& c : lower) {
+        if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
+    }
+    HKEY root = nullptr;
+    std::wstring rest;
+    if (lower.rfind(L"hkey_local_machine\\", 0) == 0) {
+        root = HKEY_LOCAL_MACHINE;
+        rest = spec.substr(19);
+    } else if (lower.rfind(L"hkey_current_user\\", 0) == 0) {
+        root = HKEY_CURRENT_USER;
+        rest = spec.substr(18);
+    } else if (lower.rfind(L"hklm\\", 0) == 0) {
+        root = HKEY_LOCAL_MACHINE;
+        rest = spec.substr(5);
+    } else if (lower.rfind(L"hkcu\\", 0) == 0) {
+        root = HKEY_CURRENT_USER;
+        rest = spec.substr(5);
+    } else {
+        return {};
+    }
+    while (!rest.empty() && rest.back() == L'\\') rest.pop_back();
+    const std::size_t slash = rest.rfind(L'\\');
+    if (slash == std::wstring::npos || slash + 1 >= rest.size()) return {};
+    std::string value;
+    if (!registryValue(root, rest.substr(0, slash).c_str(), rest.substr(slash + 1).c_str(), value)) return {};
+    return trimAscii(value);
 }
 
 static std::vector<std::string> defaultRegistryPaths()
@@ -1637,7 +1817,7 @@ private:
     void logOnce(const std::string& key, const std::string& text)
     {
         if (!logged_.insert(key).second) return;
-        winshun::debug("[steam-games] " + text);
+        winshun::debug("[games] " + text);
     }
 
     struct AppInfoShardCache {
@@ -1694,6 +1874,15 @@ private:
             const AppInfoEntry* info = appInfoEntry(game.appId, root);
             if (!info) continue;
             std::string display;
+            std::set<std::string> seenAliases;
+            if (!game.manifestName.empty()) seenAliases.insert(game.manifestName);
+            seenAliases.insert(game.name);
+            for (const auto& [locale, localized] : info->localized) {
+                (void)locale;
+                if (game.aliases.size() >= 16) break;
+                const std::string alias = sanitizeName(localized);
+                if (!alias.empty() && seenAliases.insert(alias).second) game.aliases.push_back(alias);
+            }
             if (language != "english") {
                 auto found = info->localized.find(language);
                 if (found != info->localized.end() && !found->second.empty()) display = found->second;
@@ -1701,7 +1890,10 @@ private:
             if (display.empty()) display = info->commonName;
             if (display.empty()) continue;
             display = sanitizeName(display);
-            if (!display.empty()) game.name = display;
+            if (!display.empty()) {
+                if (display != game.name && seenAliases.insert(display).second && game.aliases.size() < 16) game.aliases.push_back(display);
+                game.name = display;
+            }
         }
     }
 
@@ -1883,414 +2075,12 @@ private:
     std::vector<std::string> vdfPaths_;
 };
 
-// ---------------------------------------------------------------------------
-// Scoring and searching (port of the previous JS implementation)
-
-struct RankedGame {
-    const Game* game = nullptr;
-    int score = 0;
-    int itemScore = 0;
-};
-
-static int compareNames(const std::string& a, const std::string& b, bool chinese)
-{
-    const std::wstring wa = winshun::wide(a);
-    const std::wstring wb = winshun::wide(b);
-    const int result = ::CompareStringEx(chinese ? L"zh-CN" : L"en-US", NORM_IGNORECASE | SORT_DIGITSASNUMBERS,
-        wa.data(), static_cast<int>(wa.size()), wb.data(), static_cast<int>(wb.size()), nullptr, nullptr, 0);
-    if (result == CSTR_LESS_THAN) return -1;
-    if (result == CSTR_GREATER_THAN) return 1;
-    if (result == CSTR_EQUAL) return 0;
-    const int ordinal = ::CompareStringOrdinal(wa.data(), static_cast<int>(wa.size()), wb.data(), static_cast<int>(wb.size()), TRUE);
-    if (ordinal == CSTR_LESS_THAN) return -1;
-    if (ordinal == CSTR_GREATER_THAN) return 1;
-    return 0;
-}
-
-static int scoreToken(const TextParts& prepared, const std::string& appId, const std::string& token)
-{
-    int score = 0;
-    const auto raise = [&score](int value) { if (value > score) score = value; };
-    if (token == appId) raise(140);
-    if (token == prepared.normalized) raise(120);
-    if (token == prepared.compact) raise(112);
-    if (!prepared.initials.empty() && token == prepared.initials) raise(106);
-    if (startsWith(prepared.normalized, token)) raise(92);
-    if (startsWith(prepared.compact, token)) raise(86);
-    if (!prepared.initials.empty() && startsWith(prepared.initials, token)) raise(84);
-    for (const std::string& word : prepared.words) {
-        if (startsWith(word, token)) {
-            raise(80);
-            break;
-        }
-    }
-    if (contains(prepared.normalized, token)) raise(70);
-    if (contains(prepared.compact, token)) raise(64);
-    if (!prepared.initials.empty() && contains(prepared.initials, token)) raise(58);
-    if (startsWith(appId, token)) raise(48);
-    return score;
-}
-
-static bool inlineTokenRelevant(const TextParts& prepared, const std::string& token, int tokenScore)
-{
-    const std::string compact = compactText(token);
-    const std::size_t length = codepointCount(compact);
-    if (length == 0) return false;
-    if (tokenScore >= 106) return true;
-    if (tokenScore >= 84) return true;
-    if (tokenScore >= 80) {
-        if (std::find(prepared.words.begin(), prepared.words.end(), token) != prepared.words.end()) return true;
-        return containsCjk(token) ? length >= 2 : length >= 3;
-    }
-    if (tokenScore >= 48) {
-        if (allDigits(token) && token.size() >= 3) return true;
-        return containsCjk(token) ? length >= 2 : length >= 4;
-    }
-    return false;
-}
-
-static int hostScoreFor(int tokenScore)
-{
-    if (tokenScore >= 140) return 100;
-    if (tokenScore >= 120) return 99;
-    if (tokenScore >= 112) return 96;
-    if (tokenScore >= 106) return 94;
-    if (tokenScore >= 92) return 88;
-    if (tokenScore >= 86) return 80;
-    if (tokenScore >= 84) return 78;
-    if (tokenScore >= 80) return 72;
-    if (tokenScore >= 70) return 58;
-    if (tokenScore >= 64) return 52;
-    if (tokenScore >= 58) return 46;
-    if (tokenScore >= 48) return 64;
-    return 50;
-}
-
-static int normalizeLimit(int limit, int fallback = 100)
-{
-    if (limit <= 0) return fallback;
-    return std::min(200, std::max(1, limit));
-}
-
-static std::vector<RankedGame> rankGames(const std::vector<Game>& games, const std::string& text, bool inlineSearch,
-    bool chinese)
-{
-    const std::string normalized = normalizeText(text);
-    std::vector<RankedGame> ranked;
-    const std::vector<std::string> tokens = splitSpaces(normalized);
-    if (tokens.empty()) return ranked;
-    const std::string compactQuery = compactText(normalized);
-    if (inlineSearch && codepointCount(compactQuery) < 2) return ranked;
-
-    for (const Game& game : games) {
-        const TextParts display = analyzeText(game.name);
-        const bool hasOriginal = !game.manifestName.empty() && game.manifestName != game.name;
-        const TextParts original = hasOriginal ? analyzeText(game.manifestName) : display;
-        int score = 0;
-        int weakest = std::numeric_limits<int>::max();
-        bool matches = true;
-        for (const std::string& token : tokens) {
-            int bestTokenScore = 0;
-            const auto consider = [&](const TextParts& prepared) {
-                const int tokenScore = scoreToken(prepared, game.appId, token);
-                if (tokenScore <= 0) return;
-                if (inlineSearch && !inlineTokenRelevant(prepared, token, tokenScore)) return;
-                if (tokenScore > bestTokenScore) bestTokenScore = tokenScore;
-            };
-            consider(display);
-            if (hasOriginal) consider(original);
-            if (bestTokenScore <= 0) {
-                matches = false;
-                break;
-            }
-            score += bestTokenScore;
-            if (bestTokenScore < weakest) weakest = bestTokenScore;
-        }
-        if (!matches) continue;
-        int itemScore = 0;
-        if (inlineSearch) {
-            const bool compactExact = !compactQuery.empty()
-                && (compactQuery == display.compact || (hasOriginal && compactQuery == original.compact));
-            const bool initialsExact = !compactQuery.empty()
-                && ((!display.initials.empty() && compactQuery == display.initials)
-                    || (hasOriginal && !original.initials.empty() && compactQuery == original.initials));
-            if (compactExact) weakest = std::max(weakest, 112);
-            else if (initialsExact) weakest = std::max(weakest, 106);
-            itemScore = hostScoreFor(weakest);
-        }
-        ranked.push_back({&game, score, itemScore});
-    }
-    std::sort(ranked.begin(), ranked.end(), [chinese](const RankedGame& a, const RankedGame& b) {
-        if (a.score != b.score) return a.score > b.score;
-        const int byName = compareNames(a.game->name, b.game->name, chinese);
-        if (byName != 0) return byName < 0;
-        return a.game->appIdNum < b.game->appIdNum;
-    });
-    return ranked;
-}
-
-static std::vector<const Game*> searchGames(const std::vector<Game>& games, const std::string& text, int limit, bool chinese)
-{
-    const int cap = normalizeLimit(limit);
-    std::vector<const Game*> out;
-    const std::string normalized = normalizeText(text);
-    if (normalized.empty()) {
-        for (const Game& game : games) out.push_back(&game);
-        std::sort(out.begin(), out.end(), [chinese](const Game* a, const Game* b) {
-            const int byName = compareNames(a->name, b->name, chinese);
-            if (byName != 0) return byName < 0;
-            return a->appIdNum < b->appIdNum;
-        });
-        if (out.size() > static_cast<std::size_t>(cap)) out.resize(static_cast<std::size_t>(cap));
-        return out;
-    }
-    const std::vector<RankedGame> ranked = rankGames(games, text, false, chinese);
-    for (const RankedGame& entry : ranked) {
-        if (out.size() >= static_cast<std::size_t>(cap)) break;
-        out.push_back(entry.game);
-    }
-    return out;
-}
-
-static std::vector<RankedGame> suggestGames(const std::vector<Game>& games, const std::string& text, int limit, bool chinese)
-{
-    const int cap = std::min(normalizeLimit(limit, 3), 3);
-    std::vector<RankedGame> ranked = rankGames(games, text, true, chinese);
-    if (ranked.size() > static_cast<std::size_t>(cap)) ranked.resize(static_cast<std::size_t>(cap));
-    return ranked;
-}
-
-// ---------------------------------------------------------------------------
-// Rows and item helpers
-
-static Item statusItem(const std::string& lang, const std::string& id, const std::string& titleKey,
-    const std::string& subtitleKey, const std::map<std::string, std::string>& vars = {},
-    const std::string& icon = "ph:warning-circle")
-{
-    const std::string title = formatMessage(lang, titleKey, vars);
-    Item item("status:" + id, title, formatMessage(lang, subtitleKey, vars));
-    item.withIcon(icon).withCopy(title).invalid();
-    return item;
-}
-
-static Item errorStatusItem(const LoadResult& result, const std::string& lang)
-{
-    if (result.error == "steam-not-found") {
-        return statusItem(lang, "steam-not-found", "noSteamTitle", "noSteamSubtitle");
-    }
-    if (result.error == "steamapps-missing") {
-        return statusItem(lang, "steamapps-missing", "steamAppsMissingTitle", "steamAppsMissingSubtitle",
-            {{"root", toOneLine(result.root.empty() ? result.detail : result.root, 120)}});
-    }
-    if (result.error == "libraryfolders-unreadable") {
-        return statusItem(lang, "libraryfolders-unreadable", "libraryUnreadableTitle", "libraryUnreadableSubtitle",
-            {{"detail", toOneLine(result.detail.empty() ? "?" : result.detail, 140)}});
-    }
-    if (result.error == "libraries-unavailable") {
-        return statusItem(lang, "libraries-unavailable", "librariesUnavailableTitle", "librariesUnavailableSubtitle");
-    }
-    if (result.error == "no-games") {
-        const std::size_t broken = result.manifestErrors.size();
-        const std::string hint = broken > 0
-            ? formatMessage(lang, "noGamesHintBroken", {{"count", std::to_string(broken)}})
-            : formatMessage(lang, "noGamesHintInstall");
-        const std::size_t count = result.libraries.size();
-        return statusItem(lang, "no-games", "noGamesTitle", "noGamesSubtitle",
-            {{"libraries", std::to_string(count)}, {"libraryWord", count == 1 ? "library" : "libraries"}, {"hint", hint}},
-            "ph:info");
-    }
-    return statusItem(lang, "load-error", "internalErrorTitle", "internalErrorSubtitle",
-        {{"detail", toOneLine(result.error.empty() ? "unknown error" : result.error, 140)}});
-}
-
-static Item noMatchItem(const std::string& text, const std::string& lang, std::size_t count)
-{
-    return statusItem(lang, "no-match", "noMatchTitle", "noMatchSubtitle",
-        {{"query", toOneLine(text, 60)}, {"count", std::to_string(count)}}, "ph:magnifying-glass");
-}
-
-static Item invalidQueryItem(const std::string& lang)
-{
-    return statusItem(lang, "invalid-query", "invalidQueryTitle", "invalidQuerySubtitle", {}, "ph:warning-circle");
-}
-
-static Item internalErrorItem(const std::string& detail, const std::string& lang)
-{
-    return statusItem(lang, "load-error", "internalErrorTitle", "internalErrorSubtitle",
-        {{"detail", toOneLine(detail, 140)}});
-}
-
-static Item gameToItem(const Game& game, const std::string& lang, const std::string& icon)
-{
-    std::vector<std::string> parts;
-    if (game.shortcut) parts.push_back(formatMessage(lang, "shortcut"));
-    else parts.push_back("AppID " + game.appId);
-    if (game.incomplete) parts.push_back(formatMessage(lang, "incomplete"));
-    std::string subtitle;
-    for (std::size_t i = 0; i < parts.size(); ++i) {
-        if (i) subtitle += " \u00B7 ";
-        subtitle += parts[i];
-    }
-    Item item("steam-" + game.appId, game.name, subtitle);
-    JsonObject data {{"appId", game.appId}, {"steamUrl", steamLaunchUrl(game.appId)}};
-    if (!game.libraryRoot.empty()) data["library"] = game.libraryRoot;
-    if (game.shortcut) data["shortcut"] = true;
-    item.withIcon(icon.empty() ? "ph:steam-logo" : icon)
-        .withCopy(game.name)
-        .favoritable()
-        .withData(Json(std::move(data)));
-    return item;
-}
-
-static std::string jsonScalar(const Json& value)
-{
-    if (value.isString()) return value.toString();
-    if (value.isNumber()) return std::to_string(value.toInt());
-    return {};
-}
-
-static std::string extractAppIdFromItem(const Json& item)
-{
-    if (!item.isObject()) return {};
-    const Json& data = item["data"];
-    if (data.isObject()) {
-        for (const char* key : {"appId", "appid", "steamAppId"}) {
-            std::string appId = normalizeAppId(jsonScalar(data[key]));
-            if (!appId.empty()) return appId;
-        }
-    }
-    if (item["id"].isString()) {
-        const std::string id = item["id"].toString();
-        if (startsWith(id, "steam-")) {
-            std::string appId = normalizeAppId(id.substr(6));
-            if (!appId.empty()) return appId;
-        }
-    }
-    return {};
-}
-
-// ---------------------------------------------------------------------------
-// The Win顺 plugin
-
-class SteamPlugin : public winshun::Plugin {
-public:
-    std::string name() const override
-    {
-        return pickLocale(locale()) == "zh" ? "Steam 游戏启动器" : "Steam Game Launcher";
-    }
-
-    void initialized() override
-    {
-        winshun::debug("[steam-games] initialized (locale=" + locale() + ")");
-    }
-
-protected:
-    Items query(const winshun::Query& q) override
-    {
-        const std::string lang = pickLocale(locale());
-        const bool chinese = lang == "zh";
-        const bool defaultSearch = q.trigger == "push" || q.trigger == "regex";
-        if (!q.command.empty() && q.command != "games") {
-            return defaultSearch ? Items {} : Items {invalidQueryItem(lang)};
-        }
-
-        if (defaultSearch) {
-            if (!settings()["defaultSearch"].toBool(true)) return {};
-            try {
-                const LoadResult result = service_.load();
-                if (!result.error.empty()) return {};
-                std::vector<Item> items;
-                for (const RankedGame& entry : suggestGames(result.games, q.text, q.limit, chinese)) {
-                    Item item = gameToItem(*entry.game, lang, service_.iconFor(*entry.game));
-                    item.withScore(entry.itemScore);
-                    items.push_back(std::move(item));
-                }
-                return items;
-            } catch (const std::exception& err) {
-                winshun::debug(std::string("[steam-games] query failed: ") + err.what());
-                return {};
-            }
-        }
-
-        try {
-            const LoadResult result = service_.load();
-            if (!result.error.empty()) {
-                return Items {errorStatusItem(result, lang)};
-            }
-            const int limit = normalizeLimit(q.limit);
-            const std::vector<const Game*> matched = searchGames(result.games, q.text, limit, chinese);
-            if (matched.empty()) {
-                const std::string trimmed = trimAscii(q.text);
-                if (trimmed.empty()) {
-                    LoadResult noGames;
-                    noGames.error = "no-games";
-                    noGames.libraries = result.libraries;
-                    return Items {errorStatusItem(noGames, lang)};
-                }
-                return Items {noMatchItem(trimmed, lang, result.games.size())};
-            }
-            Items items;
-            items.reserve(matched.size());
-            for (const Game* game : matched) {
-                items.push_back(gameToItem(*game, lang, service_.iconFor(*game)));
-            }
-            return items;
-        } catch (const std::exception& err) {
-            winshun::debug(std::string("[steam-games] query failed: ") + err.what());
-            return Items {internalErrorItem(err.what(), lang)};
-        }
-    }
-
-    winshun::Effects action(const winshun::ActionRequest& a) override
-    {
-        const std::string lang = pickLocale(locale());
-        const auto notify = [&lang](const std::string& text) {
-            return winshun::Effects {winshun::effect::keep(), winshun::effect::notify(text)};
-        };
-        if (a.action != "launch" && a.action != "default") {
-            return notify(formatMessage(lang, "actionUnknown"));
-        }
-        const std::string appId = extractAppIdFromItem(a.item);
-        if (appId.empty()) return notify(formatMessage(lang, "actionInvalid"));
-
-        LoadResult result;
-        try {
-            result = service_.load();
-        } catch (const std::exception& err) {
-            return notify(formatMessage(lang, "actionLoadFailed", {{"reason", toOneLine(err.what(), 100)}}));
-        }
-        if (!result.error.empty()) {
-            std::string reasonKey;
-            if (result.error == "steam-not-found") reasonKey = "loadNoSteam";
-            else if (result.error == "steamapps-missing") reasonKey = "loadSteamApps";
-            else if (result.error == "libraryfolders-unreadable") reasonKey = "loadLibraryUnreadable";
-            else if (result.error == "libraries-unavailable") reasonKey = "loadNoLibraries";
-            else if (result.error == "no-games") reasonKey = "loadNoGames";
-            const std::string reason = reasonKey.empty() ? toOneLine(result.error, 100) : formatMessage(lang, reasonKey);
-            return notify(formatMessage(lang, "actionLoadFailed", {{"reason", reason}}));
-        }
-        bool installed = false;
-        for (const Game& game : result.games) {
-            if (game.appId == appId) {
-                installed = true;
-                break;
-            }
-        }
-        if (!installed) return notify(formatMessage(lang, "actionNotInstalled", {{"appId", appId}}));
-        return winshun::Effects {
-            winshun::effect::openUrl(steamLaunchUrl(appId)),
-            winshun::effect::hide(),
-        };
-    }
-
-private:
-    SteamService service_;
-};
+#include "games_engine.h"
 
 } // namespace steamgames
 
 int main()
 {
-    steamgames::SteamPlugin plugin;
+    steamgames::GamesPlugin plugin;
     return plugin.serve();
 }

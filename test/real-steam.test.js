@@ -30,7 +30,7 @@ test('real Steam library through the compiled plugin', async (t) => {
   const plugin = startPlugin({ STEAM_GAMES_ROOT: undefined, STEAM_GAMES_LANGUAGE: 'schinese' });
   t.after(() => plugin.close());
   const init = await initialize(plugin, { settings: { defaultSearch: true } });
-  assert.deepEqual(init.result, { protocolVersion: '1', name: 'Steam 游戏启动器' });
+  assert.deepEqual(init.result, { protocolVersion: '1', name: '游戏启动器' });
 
   let next = 100;
   const query = (params) => {
@@ -39,9 +39,7 @@ test('real Steam library through the compiled plugin', async (t) => {
   };
 
   const all = (await query({ trigger: 'keyword', keyword: 'steam', text: '', limit: 200 })).result.items;
-  if (all.length === 0 || (all[0].id === 'status:steam-not-found' || all[0].id === 'status:steamapps-missing'
-    || all[0].id === 'status:no-games' || all[0].id === 'status:libraries-unavailable'
-    || all[0].id === 'status:libraryfolders-unreadable')) {
+  if (all.length === 0 || all[0].id === 'status:no-games' || all[0].id === 'status:indexing') {
     t.skip(`real Steam is not usable here: ${all[0] && all[0].id}`);
     await plugin.request(next++, 'shutdown');
     return;
@@ -53,9 +51,9 @@ test('real Steam library through the compiled plugin', async (t) => {
     assert.match(row.id, /^steam-\d+$/);
     assert.equal(row.title.length > 0, true);
     if (row.data && row.data.shortcut === true) {
-      assert.match(row.subtitle, /^(?:非 Steam 快捷方式|Non-Steam shortcut)$/);
+      assert.match(row.subtitle, /^Steam · (?:非 Steam 快捷方式|Non-Steam shortcut)$/);
     } else {
-      assert.match(row.subtitle, /^AppID \d+(?: · (?:安装未完成|installation incomplete))?$/);
+      assert.match(row.subtitle, /^Steam · AppID \d+(?: · (?:安装未完成|installation incomplete))?$/);
     }
     assert.ok(row.icon === 'ph:steam-logo' || row.icon.startsWith('file:'), `unexpected icon ${row.icon}`);
     if (row.icon.startsWith('file:')) {

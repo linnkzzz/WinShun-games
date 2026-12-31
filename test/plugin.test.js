@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { PLUGIN_DIR, EXE, startPlugin, initialize } = require('./plugin-process');
+const { PLUGIN_DIR, EXE, startPlugin, initialize, indexedCount, waitForNextIndex } = require('./plugin-process');
 const {
   makeTempBase,
   createSteamRoot,
@@ -46,7 +46,7 @@ test('manifest declares the C++ resident plugin, defaultSearch switch and minima
   const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, 'plugin.json'), 'utf8'));
   assert.equal(manifest.$schema, 'https://raw.githubusercontent.com/LingCore/WinShun-plugins/main/schema/plugin.schema.json');
   assert.equal(manifest.manifest, 1);
-  assert.equal(manifest.id, 'linnkzzz.steam');
+  assert.equal(manifest.id, 'linnkzzz.games');
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
   assert.ok(manifest.name.zh && manifest.name.en);
   assert.ok(manifest.description.zh && manifest.description.en);
@@ -58,7 +58,7 @@ test('manifest declares the C++ resident plugin, defaultSearch switch and minima
   assert.deepEqual(manifest.ai, { expose: true });
 
   assert.equal(manifest.runtime.mode, 'resident');
-  assert.equal(manifest.runtime.program, 'steam-games.exe');
+  assert.equal(manifest.runtime.program, 'winshun-games.exe');
   assert.equal(manifest.runtime.start, 'eager');
   assert.equal(manifest.runtime.idleExitSec, 0);
   assert.ok(manifest.runtime.memoryMB <= 64);
@@ -85,7 +85,7 @@ test('manifest declares the C++ resident plugin, defaultSearch switch and minima
   assert.equal(manifest.commands.length, 1);
   const command = manifest.commands[0];
   assert.equal(command.id, 'games');
-  assert.deepEqual(command.keyword, ['steam', '游戏']);
+  assert.deepEqual(command.keyword, ['游戏', 'game']);
   assert.deepEqual(command.triggers, [{ push: { minLength: 2, maxItems: 3 } }]);
   assert.equal(command.icon, 'icon.png');
   assert.deepEqual(command.actions.map((a) => a.id), ['launch']);
@@ -93,7 +93,7 @@ test('manifest declares the C++ resident plugin, defaultSearch switch and minima
   assert.equal(typeof command.ai.description, 'string');
 
   const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8'));
-  assert.equal(pkg.name, 'winshun-steam');
+  assert.equal(pkg.name, 'winshun-games');
   assert.equal(pkg.version, manifest.version);
   assert.deepEqual(pkg.dependencies || {}, {});
 });
@@ -114,7 +114,7 @@ test('C++ protocol matches keyword, push, icons, defaultSearch toggle and launch
   const plugin = startPlugin({ STEAM_GAMES_ROOT: fx.steamRoot, STEAM_GAMES_LANGUAGE: 'schinese' });
   t.after(() => plugin.close());
   const init = await initialize(plugin, { settings: { defaultSearch: true } });
-  assert.deepEqual(init.result, { protocolVersion: '1', name: 'Steam 游戏启动器' });
+  assert.deepEqual(init.result, { protocolVersion: '1', name: '游戏启动器' });
 
   const { query, action } = queryClient(plugin);
   const kw = (text, limit = 50) => query({ trigger: 'keyword', keyword: 'steam', text, raw: `steam ${text}`, limit });
@@ -124,7 +124,7 @@ test('C++ protocol matches keyword, push, icons, defaultSearch toggle and launch
   assert.equal(cs2.id, 'steam-730');
   assert.equal(cs2.title, '反恐精英：测试版', 'Steam schinese name is shown');
   assert.equal(cs2.copy, '反恐精英：测试版');
-  assert.equal(cs2.subtitle, 'AppID 730', 'launcher rows only show the AppID by default');
+  assert.equal(cs2.subtitle, 'Steam · AppID 730', 'rows label the launcher and AppID');
   assert.equal(cs2.icon, `file:${exe730}`);
   assert.equal(cs2.favorite, true);
   assert.equal(cs2.open, undefined);
@@ -144,13 +144,13 @@ test('C++ protocol matches keyword, push, icons, defaultSearch toggle and launch
   assert.equal(rdr.icon, `file:${exe1174180}`);
   const partial = (await kw('999', 10)).result.items[0];
   assert.equal(partial.id, 'steam-999');
-  assert.equal(partial.subtitle, 'AppID 999 · 安装未完成');
+  assert.equal(partial.subtitle, 'Steam · AppID 999 · 安装未完成');
 
   const all = (await kw('', 200)).result.items;
   assert.equal(all.length, 9);
   assert.equal(new Set(all.map((item) => item.id)).size, 9);
   assert.ok(all.every((item) => item.id.startsWith('steam-')));
-  assert.ok(all.every((item) => /^AppID \d+(?: · 安装未完成)?$/.test(item.subtitle)), 'complete rows hide size and library path');
+  assert.ok(all.every((item) => /^Steam · AppID \d+(?: · 安装未完成)?$/.test(item.subtitle)), 'complete rows hide size and library path');
   assert.equal((await kw('', 3)).result.items.length, 3);
   assert.equal((await kw('filename only', 10)).result.items[0].id, 'steam-777');
 
@@ -211,11 +211,13 @@ test('C++ protocol matches keyword, push, icons, defaultSearch toggle and launch
   const unknown = await action({ action: 'delete', item: cs2, text: '' });
   assert.equal(unknown.result.effects[0].type, 'keep');
   assert.ok(unknown.result.effects[1].text.includes('不支持的操作'));
-  for (const badItem of [{}, { id: 'status:no-match' }, { id: 'steam-abc', data: { appId: 'x' } }]) {
+  for (const badItem of [{}, { id: 'status:no-match' }]) {
     const bad = await action({ action: 'launch', item: badItem, text: '' });
     assert.equal(bad.result.effects[0].type, 'keep');
-    assert.ok(bad.result.effects[1].text.includes('缺少有效的 Steam 游戏或快捷方式标识'));
+    assert.ok(bad.result.effects[1].text.includes('缺少有效的游戏标识'));
   }
+  const nonexistentId = await action({ action: 'launch', item: { id: 'steam-abc', data: { appId: 'x' } }, text: '' });
+  assert.equal(nonexistentId.result.effects.some((effect) => effect.type === 'open'), false);
   const stale = await action({ action: 'launch', item: { id: 'steam-424242' }, text: '' });
   assert.equal(stale.result.effects.some((effect) => effect.type === 'open'), false);
   assert.ok(stale.result.effects[1].text.includes('424242'));
@@ -237,66 +239,43 @@ test('C++ protocol matches keyword, push, icons, defaultSearch toggle and launch
   assert.equal(exit.code, 0);
   const stdoutText = Buffer.concat(plugin.rawStdout).toString('utf8');
   for (const line of stdoutText.split('\n').filter(Boolean)) assert.doesNotThrow(() => JSON.parse(line));
-  assert.equal(stdoutText.includes('[steam-games]'), false);
-  assert.match(plugin.stderr, /\[steam-games\] initialized/);
+  assert.equal(stdoutText.includes('[games]'), false);
+  assert.match(plugin.stderr, /\[games\] initialized/);
   assert.match(plugin.stderr, /Steam root:/);
 });
 
-test('C++ plugin reports missing Steam, incomplete installs, corrupt libraries and empty libraries', async (t) => {
+test('C++ plugin reports an empty index, stays quiet in All, and never launches a missing game', async (t) => {
   const base = makeTempBase();
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
-
-  const missing = startPlugin({ STEAM_GAMES_ROOT: path.join(base, 'no-steam') });
-  t.after(() => missing.close());
-  const init = await initialize(missing, { locale: 'en', settings: { defaultSearch: true } });
-  assert.deepEqual(init.result, { protocolVersion: '1', name: 'Steam Game Launcher' });
-  const mq = queryClient(missing);
-  const missingRow = (await mq.query({ trigger: 'keyword', keyword: 'steam', text: '', limit: 10 })).result.items[0];
-  assert.equal(missingRow.id, 'status:steam-not-found');
-  assert.equal(missingRow.title, 'Steam not found');
-  assert.equal(missingRow.valid, false);
-  assert.ok(missingRow.subtitle.includes('STEAM_GAMES_ROOT'));
-  assert.deepEqual((await mq.query({ trigger: 'push', text: 'cs2', limit: 3 })).result.items, []);
-  const missingAction = await mq.action({ action: 'launch', item: { id: 'steam-730' }, text: '' });
-  assert.equal(missingAction.result.effects.some((effect) => effect.type === 'open'), false);
-  assert.ok(missingAction.result.effects[1].text.includes('Steam installation not found'));
-  await missing.request(950, 'shutdown');
-
   const exeOnly = path.join(base, 'ExeOnly');
   fs.mkdirSync(exeOnly, { recursive: true });
   writeText(path.join(exeOnly, 'steam.exe'), '');
-  const incomplete = startPlugin({ STEAM_GAMES_ROOT: exeOnly });
-  t.after(() => incomplete.close());
-  await initialize(incomplete, { settings: { defaultSearch: true } });
-  const iq = queryClient(incomplete);
-  const incompleteRow = (await iq.query({ trigger: 'keyword', keyword: 'steam', text: '', limit: 10 })).result.items[0];
-  assert.equal(incompleteRow.id, 'status:steamapps-missing');
-  assert.ok(incompleteRow.subtitle.includes('steamapps'));
-  await incomplete.request(951, 'shutdown');
-
   const corruptRoot = createSteamRoot(base, 'CorruptVdf');
   writeRawManifest(corruptRoot, 'libraryfolders.vdf', '"libraryfolders" { "0" { "path" "C:\\\\Steam"');
   writeManifest(corruptRoot, 10, { name: 'Root Game' });
-  const corrupt = startPlugin({ STEAM_GAMES_ROOT: corruptRoot });
-  t.after(() => corrupt.close());
-  await initialize(corrupt, { settings: { defaultSearch: true } });
-  const cq = queryClient(corrupt);
-  const corruptRow = (await cq.query({ trigger: 'keyword', keyword: 'steam', text: '', limit: 10 })).result.items[0];
-  assert.equal(corruptRow.id, 'status:libraryfolders-unreadable');
-  assert.ok(corruptRow.subtitle.includes('unterminated object'));
-  await corrupt.request(952, 'shutdown');
-
-  const emptyRoot = createSteamRoot(base, 'Empty');
-  const empty = startPlugin({ STEAM_GAMES_ROOT: emptyRoot });
-  t.after(() => empty.close());
-  await initialize(empty, { settings: { defaultSearch: true } });
-  const eq = queryClient(empty);
-  const emptyRow = (await eq.query({ trigger: 'keyword', keyword: 'steam', text: '', limit: 10 })).result.items[0];
-  assert.equal(emptyRow.id, 'status:no-games');
-  assert.equal(emptyRow.valid, false);
-  assert.ok(emptyRow.subtitle.includes('已扫描 1 个 Steam 库'));
-  assert.deepEqual((await eq.query({ trigger: 'push', text: 'anything', limit: 3 })).result.items, []);
-  await empty.request(953, 'shutdown');
+  const variants = [
+    { root: path.join(base, 'no-steam'), locale: 'en', title: 'No installed games found' },
+    { root: exeOnly, locale: 'zh', title: '没有找到已安装的游戏' },
+    { root: corruptRoot, locale: 'zh', title: '没有找到已安装的游戏' },
+    { root: createSteamRoot(base, 'Empty'), locale: 'en', title: 'No installed games found' },
+  ];
+  let id = 950;
+  for (const variant of variants) {
+    const plugin = startPlugin({ STEAM_GAMES_ROOT: variant.root });
+    t.after(() => plugin.close());
+    await initialize(plugin, { locale: variant.locale, settings: { defaultSearch: true } });
+    const client = queryClient(plugin, 200);
+    const row = (await client.query({ trigger: 'keyword', keyword: 'steam', text: '', limit: 10 })).result.items[0];
+    assert.equal(row.id, 'status:no-games');
+    assert.equal(row.title, variant.title);
+    assert.equal(row.valid, false);
+    assert.ok(row.subtitle.includes('1'));
+    assert.deepEqual((await client.query({ trigger: 'push', text: 'anything', limit: 3 })).result.items, []);
+    const action = await client.action({ action: 'launch', item: { id: 'steam-730' }, text: '' });
+    assert.equal(action.result.effects.some((effect) => effect.type === 'open'), false);
+    assert.ok(action.result.effects[1].text.includes('730'));
+    await plugin.request(id++, 'shutdown');
+  }
 });
 
 test('C++ plugin follows manifest changes and localizes status rows', async (t) => {
@@ -310,24 +289,33 @@ test('C++ plugin follows manifest changes and localizes status rows', async (t) 
 
   const noMatchEn = (await kw('no-such-game')).result.items[0];
   assert.equal(noMatchEn.id, 'status:no-match');
-  assert.match(noMatchEn.title, /^No Steam game or shortcut matches/);
-  assert.match(noMatchEn.subtitle, /Searched 9 installed games and shortcuts/);
+  assert.match(noMatchEn.title, /^No game matches/);
+  assert.match(noMatchEn.subtitle, /Searched 9 installed games/);
   const invalid = await query({ command: 'other', trigger: 'keyword', keyword: 'steam', text: 'cs2', limit: 20 });
   assert.equal(invalid.result.items[0].title, 'Invalid query');
   const unknownEn = await action({ action: 'delete', item: { id: 'steam-730', data: { appId: '730' } }, text: '' });
   assert.ok(unknownEn.result.effects[1].text.includes('Unsupported action'));
 
+  let indexed = indexedCount(plugin);
   writeManifest(fx.libraryB, 730, { name: 'Counter-Strike 2 — New Title', size: 71821851173, flags: 4 });
+  await kw('刷新');
+  await waitForNextIndex(plugin, indexed);
   assert.equal((await kw('730')).result.items[0].title, 'Counter-Strike 2 — New Title');
+  indexed = indexedCount(plugin);
   fs.unlinkSync(path.join(fx.libraryB, 'steamapps', 'appmanifest_730.acf'));
+  await kw('刷新');
+  await waitForNextIndex(plugin, indexed);
   assert.equal((await kw('730')).result.items[0].id, 'status:no-match');
 
+  indexed = indexedCount(plugin);
   const libraryD = createSteamRoot(fx.base, 'Library D');
   writeManifest(libraryD, 400, { name: 'Portal Test', size: 123456789, flags: 4 });
   writeLibraryFolders(fx.steamRoot, [
     { path: fx.steamRoot }, { path: fx.missingLibrary }, { path: fx.libraryB },
     { path: fx.libraryC }, { path: libraryD },
   ]);
+  await kw('刷新');
+  await waitForNextIndex(plugin, indexed);
   const portal = (await kw('portal')).result.items[0];
   assert.equal(portal.id, 'steam-400');
   assert.equal(portal.title, 'Portal Test');
@@ -432,7 +420,7 @@ test('C++ plugin lists, searches, icons and launches Steam non-Steam shortcuts',
   const hollow = (await kw('空洞', 10)).result.items[0];
   assert.equal(hollow.id, `steam-${launchId(hollowAppId)}`);
   assert.equal(hollow.title, '空洞骑士');
-  assert.equal(hollow.subtitle, '非 Steam 快捷方式');
+  assert.equal(hollow.subtitle, 'Steam · 非 Steam 快捷方式');
   assert.equal(hollow.copy, '空洞骑士');
   assert.equal(hollow.favorite, true);
   assert.equal(hollow.icon, `file:${hollowExe}`);
@@ -468,11 +456,14 @@ test('C++ plugin lists, searches, icons and launches Steam non-Steam shortcuts',
     ],
   });
 
+  let indexed = indexedCount(plugin);
   fs.unlinkSync(shortcutsOne);
   fs.unlinkSync(shortcutsTwo);
+  await kw('刷新');
+  await waitForNextIndex(plugin, indexed);
   const gone = await action({ action: 'launch', item: hollow, text: '' });
   assert.equal(gone.result.effects[0].type, 'keep');
   assert.equal(gone.result.effects[1].type, 'notify');
-  assert.ok(gone.result.effects[1].text.includes('快捷方式'));
+  assert.ok(gone.result.effects[1].text.includes('不在已安装的游戏列表'));
   await plugin.request(9000, 'shutdown');
 });

@@ -1,18 +1,18 @@
 {
   "$schema": "https://raw.githubusercontent.com/LingCore/WinShun-plugins/main/schema/plugin.schema.json",
   "manifest": 1,
-  "id": "linnkzzz.steam",
+  "id": "linnkzzz.games",
   "name": {
-    "zh": "Steam 游戏启动器",
-    "en": "Steam Game Launcher"
+    "zh": "游戏启动器",
+    "en": "Game Launcher"
   },
-  "version": "0.2.4",
+  "version": "0.4.0",
   "description": {
-    "zh": "搜索并启动本机已安装的 Steam 游戏和通过 Steam 添加的非 Steam 快捷方式：支持本地化游戏名、英文原名、AppID 和首字母缩写，按本机 Steam 显示语言展示中文/英文名，结果使用各游戏自己的本地图标，Enter 通过 Steam 启动。查询只读取本地 Steam 数据。",
-    "en": "Search and launch locally installed Steam games and non-Steam shortcuts added to Steam by localized name, original English name, AppID or initials. Display names follow the local Steam client language, with each game's own local icon and Steam launch on Enter. Queries only read local Steam data."
+    "zh": "在后台索引并快速搜索 Steam、Epic、GOG、Ubisoft Connect、EA、Battle.net、Xbox 和 itch.io 的已安装游戏。支持中英文名称、本地化别名、AppID、首字母缩写和模糊匹配；游戏多时查询只读内存，不访问磁盘。",
+    "en": "Index installed games from Steam, Epic, GOG, Ubisoft Connect, EA, Battle.net, Xbox, and itch.io in the background and search them instantly. Supports localized titles, English names, AppIDs, initials, and fuzzy matches; queries only read memory."
   },
   "author": "linnkzzz",
-  "homepage": "https://github.com/linnkzzz/WinShun-steam",
+  "homepage": "https://github.com/linnkzzz/WinShun-games",
   "license": "MIT",
   "icon": "icon.png",
   "minWinShun": "0.25.0",
@@ -21,7 +21,7 @@
   },
   "runtime": {
     "mode": "resident",
-    "program": "steam-games.exe",
+    "program": "winshun-games.exe",
     "start": "eager",
     "timeoutMs": 3000,
     "debounceMs": 50,
@@ -42,8 +42,8 @@
         "en": "Suggest games directly in All"
       },
       "hint": {
-        "zh": "打开后，在 Win顺 的「全部」里直接输入游戏名、AppID 或首字母缩写就会出现游戏建议；关闭后仍可用 steam 或 游戏 关键字搜索。",
-        "en": "When on, typing a game name, AppID or initials in Win顺's All tab suggests games. When off, use the steam or 游戏 keyword instead."
+        "zh": "打开后，在 Win顺 的「全部」里直接输入游戏名、AppID、本地化名称或首字母缩写就会出现游戏建议；关闭后仍可用 游戏、game 或 steam 关键字搜索。",
+        "en": "When on, typing a game name, AppID, localized title or initials in Win顺's All tab suggests games. When off, use the 游戏, game or steam keyword instead."
       },
       "default": true
     }
@@ -52,21 +52,21 @@
     {
       "id": "games",
       "title": {
-        "zh": "Steam 游戏",
-        "en": "Steam games"
+        "zh": "游戏",
+        "en": "Games"
       },
       "description": {
-        "zh": "搜索并启动本机已安装的 Steam 游戏和非 Steam 快捷方式（按游戏名、AppID 或首字母缩写）",
-        "en": "Search and launch installed Steam games and non-Steam shortcuts by name, AppID or initials"
+        "zh": "搜索并启动本机已安装的主流游戏平台游戏（按游戏名、本地化名称、AppID 或首字母缩写）",
+        "en": "Search and launch installed games from major launchers by name, localized title, AppID or initials"
       },
       "hint": {
-        "zh": "输入游戏名、AppID 或缩写，例如 730、cs2",
-        "en": "Game name, AppID or initials, e.g. 730 or cs2"
+        "zh": "输入游戏名、AppID 或缩写，例如 730、cs2；输入 刷新 可重新扫描",
+        "en": "Game name, AppID or initials, e.g. 730 or cs2; type 刷新 to rescan"
       },
       "icon": "icon.png",
       "keyword": [
-        "steam",
-        "游戏"
+        "游戏",
+        "game"
       ],
       "triggers": [
         {
@@ -77,7 +77,7 @@
         }
       ],
       "ai": {
-        "description": "Search the installed Steam games and non-Steam shortcuts added to Steam on this PC by name, AppID (for example 730) or initials (for example cs2). Read-only: lists matches as id, title, subtitle and copy text, with no side effects."
+        "description": "Search installed games from Steam, Epic, GOG, Ubisoft Connect, EA, Battle.net, Xbox, and itch.io on this PC by title, localized name, AppID, or initials. Read-only: lists matches with no side effects."
       },
       "actions": [
         {
