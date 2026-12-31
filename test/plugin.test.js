@@ -50,6 +50,9 @@ test('manifest declares the C++ resident plugin, defaultSearch switch and minima
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
   assert.ok(manifest.name.zh && manifest.name.en);
   assert.ok(manifest.description.zh && manifest.description.en);
+  assert.equal(manifest.icon, 'icon.png');
+  assert.ok(fs.statSync(path.join(PLUGIN_DIR, 'icon.png')).size > 1000);
+  assert.ok(fs.statSync(path.join(PLUGIN_DIR, 'icon.dark.png')).size > 1000);
   assert.equal(manifest.license, 'MIT');
   assert.equal(manifest.minWinShun, '0.25.0');
   assert.deepEqual(manifest.ai, { expose: true });
@@ -84,7 +87,7 @@ test('manifest declares the C++ resident plugin, defaultSearch switch and minima
   assert.equal(command.id, 'games');
   assert.deepEqual(command.keyword, ['steam', '游戏']);
   assert.deepEqual(command.triggers, [{ push: { minLength: 2, maxItems: 3 } }]);
-  assert.equal(command.icon, 'ph:steam-logo');
+  assert.equal(command.icon, 'icon.png');
   assert.deepEqual(command.actions.map((a) => a.id), ['launch']);
   assert.equal(command.actions[0].key, 'Enter');
   assert.equal(typeof command.ai.description, 'string');

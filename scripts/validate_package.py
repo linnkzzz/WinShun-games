@@ -9,7 +9,15 @@ import sys
 import zipfile
 from pathlib import Path
 
-EXPECTED_FILES = {"plugin.json", "steam-games.exe", "README.md", "LICENSE"}
+EXPECTED_FILES = {
+    "plugin.json",
+    "steam-games.exe",
+    "icon.png",
+    "icon.dark.png",
+    "README.md",
+    "LICENSE",
+    "assets/search-preview.png",
+}
 
 
 def main() -> int:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a compact, compressed WinShun .wsplugin from runtime files."""
+"""Build a compact, compressed WinShun .wsplugin from runtime and docs files."""
 
 from __future__ import annotations
 
@@ -11,7 +11,15 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNTIME_FILES = ("plugin.json", "steam-games.exe", "README.md", "LICENSE")
+PACKAGE_FILES = (
+    "plugin.json",
+    "steam-games.exe",
+    "icon.png",
+    "icon.dark.png",
+    "README.md",
+    "LICENSE",
+    "assets/search-preview.png",
+)
 FIXED_TIME = (2020, 1, 1, 0, 0, 0)
 
 
@@ -37,14 +45,14 @@ def main() -> int:
     version = manifest["version"]
     target = Path(args.out) / f"{plugin_id}-{version}.wsplugin"
 
-    missing = [name for name in RUNTIME_FILES if not (ROOT / name).is_file()]
+    missing = [name for name in PACKAGE_FILES if not (ROOT / name).is_file()]
     if missing:
         print("missing runtime files: " + ", ".join(missing), file=sys.stderr)
         return 1
 
     target.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for name in RUNTIME_FILES:
+        for name in PACKAGE_FILES:
             info = zipfile.ZipInfo(name, FIXED_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
