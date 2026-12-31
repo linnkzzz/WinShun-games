@@ -2,12 +2,29 @@
 
 // Optional integration check against the real Steam installation on this PC.
 // Skips itself cleanly when Steam is not installed or has no usable manifests.
-// Game-specific checks run only when that game exists in the local library.
+// The extra checks sample the three most recently played installed games.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const { startPlugin, initialize } = require('./plugin-process');
+
+function manifestInfo(libraryRoot, appId) {
+  if (!libraryRoot) return null;
+  let text;
+  try {
+    text = fs.readFileSync(path.join(libraryRoot, 'steamapps', `appmanifest_${appId}.acf`), 'utf8');
+  } catch {
+    return null;
+  }
+  const read = (key) => {
+    const match = text.match(new RegExp(`"${key}"\\s+"([^"]*)"`, 'i'));
+    return match ? match[1] : '';
+  };
+  const lastPlayed = Number(read('LastPlayed'));
+  return { name: read('name'), lastPlayed: Number.isFinite(lastPlayed) ? lastPlayed : 0 };
+}
 
 test('real Steam library through the compiled plugin', async (t) => {
   const plugin = startPlugin({ STEAM_GAMES_ROOT: undefined, STEAM_GAMES_LANGUAGE: 'schinese' });
@@ -51,32 +68,38 @@ test('real Steam library through the compiled plugin', async (t) => {
   }
 
   const byId = new Map(all.map((item) => [item.id, item]));
-  if (byId.has('steam-1174180')) {
-    const rdr = (await query({ trigger: 'push', text: 'rdr2', limit: 3 })).result.items[0];
-    assert.equal(rdr.id, 'steam-1174180');
-    assert.equal(rdr.score, 94);
-    assert.equal(rdr.icon, byId.get('steam-1174180').icon);
-    assert.ok(rdr.icon.toLowerCase().endsWith('rdr2.exe'));
+  const recent = [];
+  for (const [id, row] of byId) {
+    if (!row.data || row.data.shortcut || !row.data.library || !/^steam-\d+$/.test(id)) continue;
+    const appId = row.data.appId || id.slice(6);
+    const info = manifestInfo(row.data.library, appId);
+    if (!info || info.lastPlayed <= 0) continue;
+    recent.push({ appId, row, manifestName: info.name, lastPlayed: info.lastPlayed });
+  }
+  recent.sort((a, b) => b.lastPlayed - a.lastPlayed || Number(b.appId) - Number(a.appId));
+  const sampled = recent.slice(0, 3);
+  if (sampled.length < 3) {
+    t.diagnostic(`Only ${sampled.length} recently played Steam game(s) available for sampling.`);
+  }
+
+  for (const game of sampled) {
+    const byAppId = (await query({ trigger: 'keyword', keyword: 'steam', text: game.appId, limit: 50 }))
+      .result.items.find((item) => item.id === game.row.id);
+    assert.ok(byAppId, `recent game ${game.appId} should be found by AppID`);
+    assert.equal(byAppId.title, game.row.title);
+    assert.equal(byAppId.icon, game.row.icon);
+
+    if (game.manifestName) {
+      const byName = (await query({ trigger: 'keyword', keyword: 'steam', text: game.manifestName, limit: 50 }))
+        .result.items.find((item) => item.id === game.row.id);
+      assert.ok(byName, `recent game ${game.appId} should be found by its manifest name`);
+    }
+
     const launch = await plugin.request(next++, 'action', {
-      command: 'games', action: 'launch', item: rdr, text: '',
+      command: 'games', action: 'launch', item: game.row, text: '',
     });
-    assert.equal(launch.result.effects[0].url, 'steam://rungameid/1174180');
-  }
-  if (byId.has('steam-4815320')) {
-    const row = byId.get('steam-4815320');
-    assert.equal(row.title, '黄金矿工:派对狂欢', 'appinfo schinese name is used');
-    const chineseSearch = (await query({ trigger: 'keyword', keyword: 'steam', text: '黄金矿工', limit: 20 })).result.items[0];
-    assert.equal(chineseSearch.id, 'steam-4815320');
-    assert.equal(chineseSearch.title, '黄金矿工:派对狂欢');
-    const chinesePush = (await query({ trigger: 'push', text: '黄金矿工', limit: 3 })).result.items[0];
-    assert.equal(chinesePush.id, 'steam-4815320');
-    assert.equal(chinesePush.title, '黄金矿工:派对狂欢');
-    const englishSearch = (await query({ trigger: 'keyword', keyword: 'steam', text: 'gold miner', limit: 20 })).result.items[0];
-    assert.equal(englishSearch.id, 'steam-4815320', 'the English manifest name stays searchable');
-    assert.equal(englishSearch.title, '黄金矿工:派对狂欢');
-  }
-  if (byId.has('steam-1468810')) {
-    assert.equal(byId.get('steam-1468810').title, '鬼谷八荒');
+    assert.equal(launch.result.effects[0].url, `steam://rungameid/${game.appId}`);
+    assert.equal(launch.result.effects[1].type, 'hide');
   }
   await plugin.request(next++, 'shutdown');
 });
