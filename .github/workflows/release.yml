@@ -1,7 +1,3 @@
-# 把 plugin.json 的 version 升上去，提交，再推一个同样版本号的标签：
-#   git tag v0.1.0
-#   git push origin v0.1.0
-# 工作流会检查、打包，把 <id>-<version>.wsplugin 附到该标签的 Release 上。
 name: release
 
 on:
@@ -10,6 +6,79 @@ on:
 
 jobs:
   package:
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    uses: LingCore/WinShun-plugins/.github/workflows/package.yml@main
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout plugin
+        uses: actions/checkout@v4
+
+      - name: Checkout WinShun package checker
+        uses: actions/checkout@v4
+        with:
+          repository: LingCore/WinShun-plugins
+          ref: main
+          path: registry
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build compact package
+        id: pack
+        run: python scripts/package.py --out dist --github-output "$GITHUB_OUTPUT"
+
+      - name: Validate package with WinShun tools
+        run: python scripts/validate_package.py "dist/${{ steps.pack.outputs.file }}" registry/tools
+
+      - name: Require matching version tag
+        env:
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ] || [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::plugin.json version is $VERSION; run from tag v$VERSION"
+            exit 1
+          fi
+
+      - name: Attach package to release
+        id: release
+        env:
+          FILE: ${{ steps.pack.outputs.file }}
+          SHA: ${{ steps.pack.outputs.sha256 }}
+          NAME: ${{ steps.pack.outputs.name }}
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --verify-tag --title "$NAME $VERSION" \
+              --notes "Win顺插件 $VERSION。安装：Win顺 设置 → 插件 → 已安装 → 从压缩包安装。"
+          fi
+          if gh release download "$tag" -p "$FILE" -D existing 2>/dev/null; then
+            if [ "$(sha256sum "existing/$FILE" | cut -d' ' -f1)" != "$SHA" ]; then
+              echo "::error::$tag already has a different $FILE. Bump version and tag again."
+              exit 1
+            fi
+            echo "$FILE is already on $tag with the same contents"
+          else
+            gh release upload "$tag" "dist/$FILE"
+          fi
+          echo "url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Check plugin library entry
+        env:
+          URL: ${{ steps.release.outputs.url }}
+        run: |
+          python -I registry/tools/entry.py "$URL" --print > entry.json
+          {
+            echo "## Plugin library entry"
+            echo
+            echo '```json'
+            cat entry.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

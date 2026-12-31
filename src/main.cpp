@@ -147,7 +147,7 @@ using NormalizeStringFn = int (WINAPI*)(int, const wchar_t*, int, wchar_t*, int)
 static NormalizeStringFn normalizeStringFn()
 {
     static NormalizeStringFn fn = [] {
-        HMODULE module = ::LoadLibraryW(L"Normaliz.dll");
+        HMODULE module = ::LoadLibraryExW(L"Normaliz.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         return module ? reinterpret_cast<NormalizeStringFn>(::GetProcAddress(module, "NormalizeString")) : nullptr;
     }();
     return fn;

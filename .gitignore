@@ -2,4 +2,6 @@ node_modules/
 .test-data/
 zig-cache/
 .zig-cache/
+__pycache__/
+*.pyc
 *.wsplugin

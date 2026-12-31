@@ -24,10 +24,10 @@
 
 ## 安装
 
-需要 Windows 10/11 x64 和 Win顺 0.25.0+。普通用户从 [Releases](https://github.com/linnkzzz/winshun-steam/releases) 下载 `.wsplugin` 文件（已包含 exe、`plugin.json` 和说明文件），在 Win顺 设置 → 插件 → 已安装 → 从压缩包安装；不需要单独下载 exe。源码安装可选择本文件夹，或打开命令行连接后运行：
+需要 Windows 10/11 x64 和 Win顺 0.25.0+。普通用户从 [Releases](https://github.com/linnkzzz/WinShun-steam/releases) 下载 `.wsplugin` 文件（已包含 exe、`plugin.json` 和说明文件），在 Win顺 设置 → 插件 → 已安装 → 从压缩包安装；不需要单独下载 exe。源码安装可选择本文件夹，或打开命令行连接后运行：
 
 ```powershell
-ws plugin install .\winshun-steam
+ws plugin install .\WinShun-steam
 ```
 
 首次打开时按 Win顺 提示确认权限。插件只申请：
@@ -46,6 +46,8 @@ npm test           # 运行完整测试
 
 构建需要 Zig 0.15.2 和 Node.js 18+。`npm run build` 会复用本机安装的 Zig，不会下载编译器；测试使用 Node.js 驱动，插件运行时不需要 Node.js。
 
+发布包由 `python scripts/package.py` 生成，只包含 `plugin.json`、`steam-games.exe`、`README.md` 和 `LICENSE`，并使用压缩存储。
+
 ## 失败与空状态
 
 默认搜索遇到失败或无匹配时返回空结果，不会影响其他搜索结果；关键字模式会显示明确的单行提示。损坏的清单会跳过并写入日志，查询不会崩溃；无法启动的行按 Enter 时会在底栏说明原因。
@@ -59,8 +61,9 @@ npm test           # 运行完整测试
 
 ## 版本更新
 
-- **0.2.0**：新增 Steam 库中的非 Steam 快捷方式支持，可按名称搜索、显示图标并通过 Steam 启动。
-- **0.1.0**：首次发布；支持搜索和启动本机已安装的 Steam 游戏，显示本地化名称、游戏图标和精简的 AppID 副标题。
+- **0.2.1**（[源码](https://github.com/linnkzzz/WinShun-steam/tree/v0.2.1)）：精简并压缩发布包；加载系统 `Normaliz.dll` 时只从系统目录读取；README 补充版本源码链接。
+- **0.2.0**（[源码](https://github.com/linnkzzz/WinShun-steam/tree/v0.2.0)）：新增 Steam 库中的非 Steam 快捷方式支持，可按名称搜索、显示图标并通过 Steam 启动。
+- **0.1.0**（[源码](https://github.com/linnkzzz/WinShun-steam/tree/v0.1.0)）：首次发布；支持搜索和启动本机已安装的 Steam 游戏，显示本地化名称、游戏图标和精简的 AppID 副标题。
 
 ## 许可证
 
