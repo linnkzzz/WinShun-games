@@ -1,6 +1,6 @@
 {
   "name": "winshun-steam",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "author": "linnkzzz",
   "description": "Win顺 resident C++ plugin: search, show with Steam-localized names and local game icons, and launch installed Steam games and non-Steam shortcuts.",
