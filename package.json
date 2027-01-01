@@ -1,6 +1,6 @@
 {
   "name": "winshun-games",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "author": "linnkzzz",
   "description": "Win顺 resident C++ plugin: background-indexed, low-memory search across Steam, Epic, GOG, Ubisoft Connect, EA, Battle.net, Xbox, and itch.io.",

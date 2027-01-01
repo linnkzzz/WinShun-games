@@ -6,7 +6,7 @@
     "zh": "游戏启动器",
     "en": "Game Launcher"
   },
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": {
     "zh": "在后台索引并快速搜索 Steam、Epic、GOG、Ubisoft Connect、EA、Battle.net、Xbox 和 itch.io 的已安装游戏。支持中英文名称、本地化别名、AppID、首字母缩写和模糊匹配；游戏多时查询只读内存，不访问磁盘。",
     "en": "Index installed games from Steam, Epic, GOG, Ubisoft Connect, EA, Battle.net, Xbox, and itch.io in the background and search them instantly. Supports localized titles, English names, AppIDs, initials, and fuzzy matches; queries only read memory."

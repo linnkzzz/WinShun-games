@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "assets" / "gamepad-source.png"
 SIZE = 512
 SCALE = 3
+RISE = 26
 
 
 def extract_controller() -> Image.Image:
@@ -54,7 +55,9 @@ def render_icon(controller: Image.Image, background: tuple[int, int, int, int], 
         Image.Resampling.LANCZOS,
     )
     layer = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    layer.alpha_composite(artwork, ((n - artwork.width) // 2, (n - artwork.height) // 2))
+    x = (n - artwork.width) // 2
+    y = max(0, (n - artwork.height) // 2 - RISE * SCALE)
+    layer.alpha_composite(artwork, (x, y))
     # Keep the larger artwork inside the circular edge with a small inset.
     mask = Image.new("L", (n, n), 0)
     ImageDraw.Draw(mask).ellipse(
