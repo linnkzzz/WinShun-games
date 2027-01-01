@@ -6,7 +6,7 @@
     "zh": "游戏启动器",
     "en": "Game Launcher"
   },
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": {
     "zh": "在后台索引并快速搜索 Steam、Epic、GOG、Ubisoft Connect、EA、Battle.net、Xbox 和 itch.io 的已安装游戏。支持中英文名称、本地化别名、AppID、首字母缩写和模糊匹配；游戏多时查询只读内存，不访问磁盘。",
     "en": "Index installed games from Steam, Epic, GOG, Ubisoft Connect, EA, Battle.net, Xbox, and itch.io in the background and search them instantly. Supports localized titles, English names, AppIDs, initials, and fuzzy matches; queries only read memory."
@@ -42,8 +42,8 @@
         "en": "Suggest games directly in All"
       },
       "hint": {
-        "zh": "打开后，在 Win顺 的「全部」里直接输入游戏名、AppID、本地化名称或首字母缩写就会出现游戏建议；关闭后仍可用 游戏、game 或 steam 关键字搜索。",
-        "en": "When on, typing a game name, AppID, localized title or initials in Win顺's All tab suggests games. When off, use the 游戏, game or steam keyword instead."
+        "zh": "打开后，在 Win顺 的「全部」里直接输入游戏名、AppID、本地化名称或首字母缩写就会出现游戏建议；关闭后仍可用 游戏 或 game 关键字搜索。",
+        "en": "When on, typing a game name, AppID, localized title or initials in Win顺's All tab suggests games. When off, use the 游戏 or game keyword instead."
       },
       "default": true
     }
