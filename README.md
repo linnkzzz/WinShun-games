@@ -69,6 +69,8 @@ npm test           # 离线夹具 + 本机真实 Steam 集成测试
 
 发布包由 `python scripts/package.py` 生成，只包含运行时文件、图标和说明文件。
 
+图标由 `scripts/make_icon.py` 基于 `assets/gamepad-source.png` 生成，需要 Pillow 和 NumPy。
+
 ## 调试
 
 插件日志以 `[games]` 开头，包含每个来源耗时、失败回退和索引总数。例如：
